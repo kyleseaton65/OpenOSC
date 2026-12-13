@@ -56,8 +56,8 @@ private:
 } // namespace openosc::ui
 
 namespace openosc::ui {
-// AG: how to connect for the test just picked, before the scope is set up. MENU on Continue goes on,
-// F4 back to the choice. Each line: a short label and what to do.
+// AG: how to connect for the test just picked, before the scope is set up. It opens on its first line;
+// MENU on any row goes on, F4 back to the choice. Each line: a short label and what to do.
 class AgHookup final : public PropertyList {
 public:
     static constexpr unsigned MaxLines = 6;
@@ -78,7 +78,7 @@ public:
         h.line("Ground", "Sensor ground");
         h.line("Then", type == ag::SensorType::Sweep ? "Move slowly end to end" : type == ag::SensorType::Temperature ? "Wiggle the harness" : "Load and unload system");
         const uint32_t mv = ag::supplyMillivolts(supply);
-        const unsigned low = mv / 100, high = mv * 9 / 100; // Tenths of a volt: 10 % and 90 % of the supply.
+        const unsigned low = mv / 1000, high = mv * 9 / 1000; // Tenths of a volt: 10 % and 90 % of the supply.
         std::snprintf(h.good_, sizeof h.good_, "%u.%u-%u.%uV, no dropouts", low / 10, low % 10, high / 10, high % 10);
         h.line("Good", nullptr); // good_: this object's own text (a copy keeps its own).
         return h;
@@ -88,7 +88,7 @@ public:
     unsigned count() const override { return lines_ + 1; }
     PropertyKind kind(unsigned row) const override { return row < lines_ ? PropertyKind::Info : PropertyKind::Action; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        if (capacity) std::snprintf(output, capacity, "%s", row < lines_ ? labels_[row] : "Continue to scope");
+        if (capacity) std::snprintf(output, capacity, "%s", row < lines_ ? labels_[row] : "MENU: continue to scope");
     }
     void value(unsigned row, char *output, size_t capacity) const override {
         if (capacity) std::snprintf(output, capacity, "%s", row < lines_ ? texts_[row] ? texts_[row] : good_ : "");
