@@ -526,8 +526,9 @@ private:
     void agKeys(uint32_t keys, uint32_t now);
     void agSensorKeys(uint32_t keys, uint32_t now);
     void agHookupKeys(uint32_t keys, uint32_t now);
-    enum class AgTest : uint8_t { Can250k, Can500k, Sensor } agTest_ = AgTest::Can250k; // The hookup screen's test.
+    enum class AgTest : uint8_t { Can250k, Can500k, Sensor, SweepSim } agTest_ = AgTest::Can250k; // The hookup screen's test.
     void openAgHookup(AgTest test);
+    bool startSweepSim(uint32_t now); // AG > 5V sweep sim: the table, GEN, output on.
     bool applyAgSetup(const ag::PresetSetup &setup, uint32_t now);
     void leaveAg(uint32_t now);
     struct AgSaved {

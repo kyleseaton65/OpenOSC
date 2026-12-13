@@ -142,4 +142,21 @@ inline PresetSetup sensorSetup(Supply supply, SensorType type, const ScopeReques
     s.hint = "CH1 = sensor signal, ground clip to sensor ground";
     return s;
 }
+
+// Sensor simulation (AG > 5V sweep sim): the generator's Arbitrary table, a triangle 0.5 V -> 4.5 V ->
+// 0.5 V that a pot or pressure sensor would give, played slowly. The ZT706S module's volts per code have
+// not been measured: FullScaleMillivolts is the assumption (code 4095 = 5 V) until the meter is checked.
+struct SweepSim {
+    static constexpr unsigned Points = 255;                 // The ZT706S module's most.
+    static constexpr uint32_t FullScaleMillivolts = 5000;
+    static constexpr uint32_t LowMillivolts = 500, HighMillivolts = 4500;
+    static constexpr uint32_t SamplesPerSecond = 26;         // 255 points: one sweep up and down in ~9.8 s.
+    static uint16_t code(unsigned index) {
+        const unsigned half = Points / 2;                    // 127: up over 0..127, down over 128..254.
+        const double t = index <= half ? double(index) / half : double(Points - 1 - index) / (Points - 1 - half);
+        const double mv = LowMillivolts + t * (HighMillivolts - LowMillivolts);
+        const double c = mv * 4095.0 / FullScaleMillivolts;
+        return uint16_t(c < 0 ? 0 : c > 4095 ? 4095 : c + .5);
+    }
+};
 } // namespace openosc::ag

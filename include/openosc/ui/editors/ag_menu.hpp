@@ -8,12 +8,12 @@ namespace openosc::ui {
 // time (nameId() Count).
 class AgMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Can250k, Can500k, SensorTest, ScopeMenu, Count };
+    enum Row : unsigned { Can250k, Can500k, SensorTest, SweepSim, ScopeMenu, Count };
     const char *title() const override { return "AG MODE"; }
     unsigned count() const override { return Count; }
     PropertyKind kind(unsigned row) const override { return row == SensorTest || row == ScopeMenu ? PropertyKind::Page : PropertyKind::Action; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "Sensor test", "Scope channel menu"};
+        static constexpr const char *names[] = {"CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "Sensor test", "5V sweep sim (GEN)", "Scope channel menu"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
@@ -81,12 +81,23 @@ public:
         h.line("Good", nullptr); // good_: this object's own text (a copy keeps its own).
         return h;
     }
+    // The generator simulating a 5 V pot / pressure sensor (ag::SweepSim) into the ECU's signal pin.
+    static AgHookup sweepSim() {
+        AgHookup h("HOOKUP: 5V SWEEP SIM");
+        h.continueText_ = "MENU: start output";
+        h.line("Unplug", "The sensor connector");
+        h.line("GEN out", "ECU signal pin");
+        h.line("GEN gnd", "Sensor ground pin");
+        h.line("Never", "Onto the 5V ref wire");
+        h.line("Output", "0.5-4.5V, ~10 s sweep");
+        return h;
+    }
     unsigned continueRow() const { return lines_; }
     const char *title() const override { return title_; }
     unsigned count() const override { return lines_ + 1; }
     PropertyKind kind(unsigned row) const override { return row < lines_ ? PropertyKind::Info : PropertyKind::Action; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        if (capacity) std::snprintf(output, capacity, "%s", row < lines_ ? labels_[row] : "MENU: continue to scope");
+        if (capacity) std::snprintf(output, capacity, "%s", row < lines_ ? labels_[row] : continueText_);
     }
     void value(unsigned row, char *output, size_t capacity) const override {
         if (capacity) std::snprintf(output, capacity, "%s", row < lines_ ? texts_[row] ? texts_[row] : good_ : "");
@@ -98,5 +109,6 @@ private:
     const char *labels_[MaxLines]{}, *texts_[MaxLines]{};
     unsigned lines_ = 0;
     char good_[32] = {};
+    const char *continueText_ = "MENU: continue to scope";
 };
 } // namespace openosc::ui

@@ -4,6 +4,7 @@
 #include "openosc/ui/editors/ag_menu.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace openosc {
 // The one path of the MODE key: a measurement (selectMode) and whether AG is shown on it. Leaving AG
@@ -55,13 +56,15 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     if (outcome != Outcome::Activate && outcome != Outcome::Open) { view_.properties(menu, navigator_); return; }
     const unsigned row = navigator_.row();
     if (row == Menu::SensorTest) { openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_)); return; }
+    if (row == Menu::SweepSim) { openAgHookup(AgTest::SweepSim); return; }
     if (row == Menu::Can250k || row == Menu::Can500k) { openAgHookup(row == Menu::Can250k ? AgTest::Can250k : AgTest::Can500k); return; }
     closePanel();
     if (row == Menu::ScopeMenu) scopeKeys(Keypad::Menu, now, false, 0);
 }
 // The hookup screen of a test: its lines, the cursor on Continue (MENU goes straight on).
 static ui::AgHookup hookupOf(unsigned test, ag::Supply supply, ag::SensorType type) {
-    return test == 0 ? ui::AgHookup::can(250000) : test == 1 ? ui::AgHookup::can(500000) : ui::AgHookup::sensor(supply, type);
+    return test == 0 ? ui::AgHookup::can(250000) : test == 1 ? ui::AgHookup::can(500000) : test == 3 ? ui::AgHookup::sweepSim()
+         : ui::AgHookup::sensor(supply, type);
 }
 void ApplicationController::openAgHookup(AgTest test) {
     agTest_ = test;
@@ -76,11 +79,12 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
     const auto outcome = keys & Keypad::Menu ? Outcome::Activate : navigator_.keys(keys, hookup);
     if (outcome == Outcome::Back) {
         if (agTest_ == AgTest::Sensor) openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_), ui::AgSensorMenu::Start);
-        else openAgMenu(agTest_ == AgTest::Can250k ? ui::AgMenu::Can250k : ui::AgMenu::Can500k);
+        else openAgMenu(agTest_ == AgTest::Can250k ? ui::AgMenu::Can250k : agTest_ == AgTest::Can500k ? ui::AgMenu::Can500k : ui::AgMenu::SweepSim);
         return;
     }
     if (outcome != Outcome::Activate) { view_.properties(hookup, navigator_); return; }
     closePanel();
+    if (agTest_ == AgTest::SweepSim) { startSweepSim(now); return; }
     if (agTest_ == AgTest::Sensor) applyAgSetup(ag::sensorSetup(agSupply_, agType_, data_.scopeRequest(), prefs_.scope.decoder), now);
     else applyAgSetup(ag::canSetup(agTest_ == AgTest::Can250k ? 250000 : 500000, data_.scopeRequest(), prefs_.scope.decoder), now);
 }
@@ -137,6 +141,41 @@ bool ApplicationController::applyAgSetup(const ag::PresetSetup &preset, uint32_t
     }
     dataRefresh_ = true;
     view_.notify(Tooltip::Done, setup.hint, now);
+    return true;
+}
+// The simulator plays on GEN: AG is left for the generator screen (MODE then goes on to AG again).
+// The table goes in through the same stage as an AWG file, the output off while it is staged.
+bool ApplicationController::startSweepSim(uint32_t now) {
+    using Stage = generator::ArbitraryBanks::Stage;
+    using Sim = ag::SweepSim;
+    if (data_.zeroBusy() || bodeOwns()) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgGeneratorInUse), now); return false; }
+    if (selectStop(MeasurementMode::Generator, false, now) != ModeChange::Selected) {
+        view_.notify(Tooltip::Critical, tr(TextId::MsgCannotSwitchMeasurementHardware), now);
+        return false;
+    }
+    auto &output = data_.generator();
+    requestGeneratorOutput(false, now);
+    const void *owner = &agSaved_;
+    if (output.beginArbitrary(owner) != Stage::Ready) {
+        view_.notify(Tooltip::Unavailable, tr(TextId::MsgAwgMemoryInUseOverUsb), now);
+        return false;
+    }
+    for (unsigned i = 0; i < Sim::Points; ++i)
+        if (!output.putArbitrary(owner, i, Sim::code(i))) { output.abortArbitrary(owner); return false; }
+    if (!commitArbitrary(owner, Sim::Points, generator::ArbitrarySource::File, now)) {
+        output.abortArbitrary(owner);
+        view_.notify(Tooltip::Critical, tr(TextId::MsgNotLoadedWaveformMemoryOrRateUnavailable), now);
+        return false;
+    }
+    std::snprintf(awgFile_, sizeof awgFile_, "%s", "AG 5V SWEEP");
+    awgRevision_ = output.snapshot().arbitraryRevision;
+    auto settings = output.settings();
+    settings.shape = generator::Shape::Arbitrary;
+    settings.arbitrarySamplesPerSecond = Sim::SamplesPerSecond;
+    if (!applyGenerator(settings, now)) { view_.notify(Tooltip::Critical, "Sweep sim: generator refused the rate", now); return false; }
+    if (!requestGeneratorOutput(true, now)) { view_.notify(Tooltip::Critical, "Sweep sim: output did not turn on", now); return false; }
+    if (uiReady_) view_.measurement(state_);
+    view_.notify(Tooltip::Done, "5V sweep sim ON: F4 turns the output off", now);
     return true;
 }
 } // namespace openosc
