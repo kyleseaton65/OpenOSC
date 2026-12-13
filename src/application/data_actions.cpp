@@ -319,6 +319,7 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
     case Panel::Bode: bodeKeys(KeyEvents{}, keys, now); break; // onKeys hands it on first (MODE included).
     case Panel::Ag: agKeys(keys, now); break;
     case Panel::AgSensor: agSensorKeys(keys, now); break;
+    case Panel::AgHookup: agHookupKeys(keys, now); break;
     default: editorKeys(keys, now, fine, repeated); break;
     }
 }

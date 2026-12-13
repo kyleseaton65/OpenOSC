@@ -55,10 +55,33 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     if (outcome != Outcome::Activate && outcome != Outcome::Open) { view_.properties(menu, navigator_); return; }
     const unsigned row = navigator_.row();
     if (row == Menu::SensorTest) { openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_)); return; }
+    if (row == Menu::Can250k || row == Menu::Can500k) { openAgHookup(row == Menu::Can250k ? AgTest::Can250k : AgTest::Can500k); return; }
     closePanel();
-    if (row == Menu::ScopeMenu) { scopeKeys(Keypad::Menu, now, false, 0); return; }
-    if (row == Menu::Can250k || row == Menu::Can500k)
-        applyAgSetup(ag::canSetup(row == Menu::Can250k ? 250000 : 500000, data_.scopeRequest(), prefs_.scope.decoder), now);
+    if (row == Menu::ScopeMenu) scopeKeys(Keypad::Menu, now, false, 0);
+}
+// The hookup screen of a test: its lines, the cursor on Continue (MENU goes straight on).
+static ui::AgHookup hookupOf(unsigned test, ag::Supply supply, ag::SensorType type) {
+    return test == 0 ? ui::AgHookup::can(250000) : test == 1 ? ui::AgHookup::can(500000) : ui::AgHookup::sensor(supply, type);
+}
+void ApplicationController::openAgHookup(AgTest test) {
+    agTest_ = test;
+    const auto hookup = hookupOf(unsigned(test), agSupply_, agType_);
+    openPanel(Panel::AgHookup, hookup, hookup.continueRow());
+}
+void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
+    if (!keys) return;
+    using Outcome = ui::PropertyNavigator::Outcome;
+    auto hookup = hookupOf(unsigned(agTest_), agSupply_, agType_);
+    const auto outcome = navigator_.keys(keys, hookup);
+    if (outcome == Outcome::Back) {
+        if (agTest_ == AgTest::Sensor) openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_), ui::AgSensorMenu::Start);
+        else openAgMenu(agTest_ == AgTest::Can250k ? ui::AgMenu::Can250k : ui::AgMenu::Can500k);
+        return;
+    }
+    if (outcome != Outcome::Activate || navigator_.row() != hookup.continueRow()) { view_.properties(hookup, navigator_); return; }
+    closePanel();
+    if (agTest_ == AgTest::Sensor) applyAgSetup(ag::sensorSetup(agSupply_, agType_, data_.scopeRequest(), prefs_.scope.decoder), now);
+    else applyAgSetup(ag::canSetup(agTest_ == AgTest::Can250k ? 250000 : 500000, data_.scopeRequest(), prefs_.scope.decoder), now);
 }
 void ApplicationController::agSensorKeys(uint32_t keys, uint32_t now) {
     if (!keys) return;
@@ -68,8 +91,7 @@ void ApplicationController::agSensorKeys(uint32_t keys, uint32_t now) {
     agSupply_ = menu.supply(); agType_ = menu.type(); // A choice taken stays for the next test.
     if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::SensorTest); return; }
     if (outcome != Outcome::Activate || navigator_.row() != ui::AgSensorMenu::Start) { view_.properties(menu, navigator_); return; }
-    closePanel();
-    applyAgSetup(ag::sensorSetup(agSupply_, agType_, data_.scopeRequest(), prefs_.scope.decoder), now);
+    openAgHookup(AgTest::Sensor);
 }
 bool ApplicationController::applyAgSetup(const ag::PresetSetup &preset, uint32_t now) {
     if (state_.mode != MeasurementMode::Oscilloscope) return false;

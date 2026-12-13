@@ -517,7 +517,7 @@ private:
     bool restoreAuto();
     void serviceInstruments(uint32_t now);
     void queuePlotSave(uint32_t now);
-    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Ag, AgSensor };
+    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Ag, AgSensor, AgHookup };
     Panel panel_ = Panel::None;
     // AG mode (ag_keys.cpp): a stop of the MODE cycle on the scope hardware with ag presets. The scope and
     // decoder in force when AG was entered come back when it is left (agSaved_).
@@ -525,6 +525,9 @@ private:
     void openAgMenu(unsigned row = 0);
     void agKeys(uint32_t keys, uint32_t now);
     void agSensorKeys(uint32_t keys, uint32_t now);
+    void agHookupKeys(uint32_t keys, uint32_t now);
+    enum class AgTest : uint8_t { Can250k, Can500k, Sensor } agTest_ = AgTest::Can250k; // The hookup screen's test.
+    void openAgHookup(AgTest test);
     bool applyAgSetup(const ag::PresetSetup &setup, uint32_t now);
     void leaveAg(uint32_t now);
     struct AgSaved {

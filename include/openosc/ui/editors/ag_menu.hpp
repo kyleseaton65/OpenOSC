@@ -54,3 +54,51 @@ private:
     ag::SensorType type_;
 };
 } // namespace openosc::ui
+
+namespace openosc::ui {
+// AG: how to connect for the test just picked, before the scope is set up. MENU on Continue goes on,
+// F4 back to the choice. Each line: a short label and what to do.
+class AgHookup final : public PropertyList {
+public:
+    static constexpr unsigned MaxLines = 6;
+    // CAN (bitrate) or a sensor test (supply, type).
+    static AgHookup can(uint32_t bitrate) {
+        AgHookup h(bitrate == 250000 ? "HOOKUP: CAN 250k" : "HOOKUP: CAN 500k");
+        h.line("Key", "ON, bus powered");
+        h.line("CH1 tip", "CAN-H (9-pin C)");
+        h.line("CH2 tip", "CAN-L (9-pin D)");
+        h.line("Grounds", "Chassis (9-pin A)");
+        h.line("Good", "Idle 2.5V, H 3.5 / L 1.5");
+        return h;
+    }
+    static AgHookup sensor(ag::Supply supply, ag::SensorType type) {
+        AgHookup h(type == ag::SensorType::Sweep ? "HOOKUP: SWEEP / POT" : type == ag::SensorType::Temperature ? "HOOKUP: TEMP SENSOR" : "HOOKUP: PRESSURE");
+        h.line("Key", "ON, engine off");
+        h.line("CH1 tip", "Back-probe signal wire");
+        h.line("Ground", "Sensor ground");
+        h.line("Then", type == ag::SensorType::Sweep ? "Move slowly end to end" : type == ag::SensorType::Temperature ? "Wiggle the harness" : "Load and unload system");
+        const uint32_t mv = ag::supplyMillivolts(supply);
+        const unsigned low = mv / 100, high = mv * 9 / 100; // Tenths of a volt: 10 % and 90 % of the supply.
+        std::snprintf(h.good_, sizeof h.good_, "%u.%u-%u.%uV, no dropouts", low / 10, low % 10, high / 10, high % 10);
+        h.line("Good", nullptr); // good_: this object's own text (a copy keeps its own).
+        return h;
+    }
+    unsigned continueRow() const { return lines_; }
+    const char *title() const override { return title_; }
+    unsigned count() const override { return lines_ + 1; }
+    PropertyKind kind(unsigned row) const override { return row < lines_ ? PropertyKind::Info : PropertyKind::Action; }
+    void name(unsigned row, char *output, size_t capacity) const override {
+        if (capacity) std::snprintf(output, capacity, "%s", row < lines_ ? labels_[row] : "Continue to scope");
+    }
+    void value(unsigned row, char *output, size_t capacity) const override {
+        if (capacity) std::snprintf(output, capacity, "%s", row < lines_ ? texts_[row] ? texts_[row] : good_ : "");
+    }
+private:
+    explicit AgHookup(const char *title) : title_(title) {}
+    void line(const char *label, const char *text) { if (lines_ < MaxLines) { labels_[lines_] = label; texts_[lines_] = text; ++lines_; } }
+    const char *title_;
+    const char *labels_[MaxLines]{}, *texts_[MaxLines]{};
+    unsigned lines_ = 0;
+    char good_[32] = {};
+};
+} // namespace openosc::ui
