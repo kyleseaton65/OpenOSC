@@ -143,20 +143,23 @@ inline PresetSetup sensorSetup(Supply supply, SensorType type, const ScopeReques
     return s;
 }
 
-// Sensor simulation (AG > 5V sweep sim): the generator's Arbitrary table, a triangle 0.5 V -> 4.5 V ->
-// 0.5 V that a pot or pressure sensor would give, played slowly. The ZT706S module's volts per code have
-// not been measured: FullScaleMillivolts is the assumption (code 4095 = 5 V) until the meter is checked.
+// Sensor simulation (AG > Simulation > Sensor simulation > 5V sensor sweep): the generator's Arbitrary
+// table, a triangle 0.5 V -> 4.5 V -> 0.5 V that a pot or pressure sensor would give, played slowly.
+// The ZT706S module plays bytes (code * 255 / 4095). Measured on Kyle's ZT706S (2026-12-13, CH1, no
+// load): byte 26 gave 0.435 V and byte 230 gave 5.28 V, so volts = byte * 23.75 mV - 182.5 mV.
 struct SweepSim {
     static constexpr unsigned Points = 255;                 // The ZT706S module's most.
-    static constexpr uint32_t FullScaleMillivolts = 5000;
+    static constexpr double MillivoltsPerByte = 23.75, OffsetMillivolts = -182.5;
     static constexpr uint32_t LowMillivolts = 500, HighMillivolts = 4500;
     static constexpr uint32_t SamplesPerSecond = 26;         // 255 points: one sweep up and down in ~9.8 s.
     static uint16_t code(unsigned index) {
         const unsigned half = Points / 2;                    // 127: up over 0..127, down over 128..254.
         const double t = index <= half ? double(index) / half : double(Points - 1 - index) / (Points - 1 - half);
         const double mv = LowMillivolts + t * (HighMillivolts - LowMillivolts);
-        const double c = mv * 4095.0 / FullScaleMillivolts;
-        return uint16_t(c < 0 ? 0 : c > 4095 ? 4095 : c + .5);
+        double byte = (mv - OffsetMillivolts) / MillivoltsPerByte;
+        byte = byte < 0 ? 0 : byte > 255 ? 255 : byte;
+        // The code whose byte is the nearest one (round(code * 255 / 4095) == byte).
+        return uint16_t(byte * 4095.0 / 255 + .5);
     }
 };
 } // namespace openosc::ag
