@@ -517,16 +517,22 @@ private:
     bool restoreAuto();
     void serviceInstruments(uint32_t now);
     void queuePlotSave(uint32_t now);
-    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Ag };
+    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Ag, AgSensor };
     Panel panel_ = Panel::None;
     // AG mode (ag_keys.cpp): a stop of the MODE cycle on the scope hardware with ag presets. The scope and
     // decoder in force when AG was entered come back when it is left (agSaved_).
     ModeChange selectStop(MeasurementMode mode, bool ag, uint32_t now);
     void openAgMenu(unsigned row = 0);
     void agKeys(uint32_t keys, uint32_t now);
-    bool applyAgPreset(unsigned preset, uint32_t now);
+    void agSensorKeys(uint32_t keys, uint32_t now);
+    bool applyAgSetup(const ag::PresetSetup &setup, uint32_t now);
     void leaveAg(uint32_t now);
-    struct AgSaved { ScopeRequest scope; decoding::Settings decoder; bool valid = false; } agSaved_;
+    struct AgSaved {
+        ScopeRequest scope; decoding::Settings decoder; scope::ReadoutSelection measurements; plot::CursorOptions cursors;
+        bool valid = false;
+    } agSaved_;
+    ag::Supply agSupply_ = ag::Supply::V5;
+    ag::SensorType agType_ = ag::SensorType::Sweep;
     // Menus over SCPI (GitHub #333, remote/menus.cpp): a host reads a menu's row by its token and sets it
     // through the panel's own list and apply path (MenuRows), and runs Analyze's and the Bode panel's
     // actions. Writes are refused (-221) where the keys could not make them: a Bode sweep or its panel, a

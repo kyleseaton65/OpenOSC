@@ -1,4 +1,4 @@
-// AG mode (agricultural build): the MODE cycle's fourth stop, its menu and its scope presets.
+// AG mode (agricultural build): the MODE cycle's fourth stop, its menus and its scope presets.
 #include "openosc/application/controller.hpp"
 #include "openosc/platform/input.hpp"
 #include "openosc/ui/editors/ag_menu.hpp"
@@ -7,7 +7,7 @@
 
 namespace openosc {
 // The one path of the MODE key: a measurement (selectMode) and whether AG is shown on it. Leaving AG
-// puts back the scope and decoder in force when it was entered; entering it keeps them for that.
+// puts back the scope, decoder, readouts and cursors in force when it was entered.
 ApplicationController::ModeChange ApplicationController::selectStop(MeasurementMode mode, bool ag, uint32_t now) {
     const bool wasAg = state_.ag;
     if (wasAg && !ag) leaveAg(now); // On the scope still: its settings back before another measurement.
@@ -23,7 +23,11 @@ ApplicationController::ModeChange ApplicationController::selectStop(MeasurementM
         if (uiReady_) view_.measurement(state_);
     }
     if (ag && !wasAg) {
-        agSaved_ = {data_.scopeRequest(), prefs_.scope.decoder, true};
+        agSaved_.scope = data_.scopeRequest();
+        agSaved_.decoder = prefs_.scope.decoder;
+        agSaved_.measurements = state_.scope.measurements;
+        agSaved_.cursors = uiReady_ ? view_.waveform().options().cursors : plot::CursorOptions{};
+        agSaved_.valid = true;
         if (uiReady_) openAgMenu();
     }
     return change;
@@ -34,6 +38,8 @@ void ApplicationController::leaveAg(uint32_t now) {
     if (state_.mode != MeasurementMode::Oscilloscope || !cancelAuto(now)) return;
     applyFollowing(agSaved_.scope, now, ScopeApply::Configure, LevelIntent::Set);
     remoteDecoder(agSaved_.decoder, now);
+    applyMeasurements(agSaved_.measurements, now);
+    if (uiReady_) { view_.waveform().cursorLines(agSaved_.cursors); queuePlotSave(now); }
 }
 void ApplicationController::openAgMenu(unsigned row) {
     if (!uiReady_) return;
@@ -42,25 +48,38 @@ void ApplicationController::openAgMenu(unsigned row) {
 void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     if (!keys) return;
     using Outcome = ui::PropertyNavigator::Outcome;
-    ui::AgMenu menu;
+    using Menu = ui::AgMenu;
+    Menu menu;
     const auto outcome = navigator_.keys(keys, menu);
     if (outcome == Outcome::Back) { closePanel(); return; }
     if (outcome != Outcome::Activate && outcome != Outcome::Open) { view_.properties(menu, navigator_); return; }
     const unsigned row = navigator_.row();
+    if (row == Menu::SensorTest) { openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_)); return; }
     closePanel();
-    if (row == ui::AgMenu::ScopeMenu) { scopeKeys(Keypad::Menu, now, false, 0); return; }
-    if (row < ui::AgMenu::Presets) applyAgPreset(row, now);
+    if (row == Menu::ScopeMenu) { scopeKeys(Keypad::Menu, now, false, 0); return; }
+    if (row == Menu::Can250k || row == Menu::Can500k)
+        applyAgSetup(ag::canSetup(row == Menu::Can250k ? 250000 : 500000, data_.scopeRequest(), prefs_.scope.decoder), now);
 }
-bool ApplicationController::applyAgPreset(unsigned preset, uint32_t now) {
-    if (preset >= unsigned(ag::Preset::Count) || state_.mode != MeasurementMode::Oscilloscope) return false;
+void ApplicationController::agSensorKeys(uint32_t keys, uint32_t now) {
+    if (!keys) return;
+    using Outcome = ui::PropertyNavigator::Outcome;
+    ui::AgSensorMenu menu(agSupply_, agType_);
+    const auto outcome = navigator_.keys(keys, menu);
+    agSupply_ = menu.supply(); agType_ = menu.type(); // A choice taken stays for the next test.
+    if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::SensorTest); return; }
+    if (outcome != Outcome::Activate || navigator_.row() != ui::AgSensorMenu::Start) { view_.properties(menu, navigator_); return; }
+    closePanel();
+    applyAgSetup(ag::sensorSetup(agSupply_, agType_, data_.scopeRequest(), prefs_.scope.decoder), now);
+}
+bool ApplicationController::applyAgSetup(const ag::PresetSetup &preset, uint32_t now) {
+    if (state_.mode != MeasurementMode::Oscilloscope) return false;
     if (data_.zeroBusy() || bodeOwns() || !cancelAuto(now)) {
-        view_.notify(Tooltip::Unavailable, "AG preset: the scope is busy", now);
+        view_.notify(Tooltip::Unavailable, "AG: the scope is busy", now);
         return false;
     }
-    auto setup = ag::setup(ag::Preset(preset), data_.scopeRequest(), prefs_.scope.decoder);
+    auto setup = preset;
     // The trigger's code from its voltage at the tip, in the scale of the capture the preset makes.
-    const unsigned source = unsigned(setup.scope.trigger.channel);
-    const auto channel = data_.scopeChannelFor(setup.scope, source);
+    const auto channel = data_.scopeChannelFor(setup.scope, unsigned(setup.scope.trigger.channel));
     const double ratio = channel.probeDenominator ? double(channel.probeNumerator) / channel.probeDenominator : 1;
     if (channel.calibrated && channel.voltsPerCode > 0 && ratio > 0) {
         const double code = setup.triggerMillivolts / 1000.0 / (channel.voltsPerCode * ratio) + std::round(channel.zeroCode);
@@ -69,11 +88,32 @@ bool ApplicationController::applyAgPreset(unsigned preset, uint32_t now) {
     const bool scope = applyFollowing(setup.scope, now, ScopeApply::Configure, LevelIntent::Set);
     const bool decoder = remoteDecoder(setup.decoder, now);
     if (!scope || !decoder) {
-        view_.notify(Tooltip::Critical, "AG preset could not be applied", now);
+        view_.notify(Tooltip::Critical, "AG setup could not be applied", now);
         return false;
     }
+    if (setup.readouts) {
+        auto selection = state_.scope.measurements;
+        for (unsigned i = 0; i < scope::ReadoutSelection::PerChannel; ++i) selection.values[0][i] = setup.readout[i];
+        selection.basis = scope::ReadoutBasis::Screen;
+        applyMeasurements(selection, now);
+    }
+    if (uiReady_) {
+        auto cursors = view_.waveform().options().cursors;
+        cursors.voltage = setup.guides;
+        cursors.time = false;
+        if (setup.guides) {
+            const auto &f = setup.scope.frontend;
+            const uint32_t perDivision = scope::VoltageRanges::Values[f.range[0]] * ratio + .5;
+            cursors.channel = 0;
+            cursors.yA = ag::levelPermille(setup.guideMillivolts[0], perDivision, f.position[0]);
+            cursors.yB = ag::levelPermille(setup.guideMillivolts[1], perDivision, f.position[0]);
+        }
+        view_.waveform().cursorLines(cursors);
+        queuePlotSave(now);
+        view_.measurement(state_); // The footer shows the readouts chosen.
+    }
     dataRefresh_ = true;
-    view_.notify(Tooltip::Done, ag::presetHint(ag::Preset(preset)), now);
+    view_.notify(Tooltip::Done, setup.hint, now);
     return true;
 }
 } // namespace openosc

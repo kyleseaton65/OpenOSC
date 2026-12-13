@@ -1,11 +1,13 @@
 #pragma once
 // AG mode (agricultural technicians): the MODE cycle and the scope presets it offers. Pure settings,
-// no hardware: the controller applies them (ApplicationController::applyAgPreset).
+// no hardware: the controller applies them (ApplicationController::applyAgSetup).
 #include <cstdint>
 #include "openosc/instrument/mode.hpp"
 #include "openosc/acquisition/request.hpp"
 #include "openosc/acquisition/ranges.hpp"
 #include "openosc/acquisition/timebases.hpp"
+#include "openosc/acquisition/readouts.hpp"
+#include "openosc/acquisition/measurements.hpp"
 #include "openosc/decode/settings.hpp"
 
 namespace openosc::ag {
@@ -27,22 +29,19 @@ constexpr ModeStop tap(MeasurementMode mode, bool ag) {
 // MODE held: straight to the multimeter from anywhere.
 constexpr ModeStop hold(MeasurementMode, bool) { return {MeasurementMode::Multimeter, false}; }
 
-enum class Preset : uint8_t { Can250k, Can500k, Sensor5V, Count };
-inline const char *presetName(Preset preset) {
-    switch (preset) {
-    case Preset::Can250k: return "CAN bus 250k (J1939/ISOBUS)";
-    case Preset::Can500k: return "CAN bus 500k";
-    case Preset::Sensor5V: return "5V sensor";
-    default: return "";
-    }
+// Sensor test: the supply sets the scale, the type the time and the readouts.
+enum class Supply : uint8_t { V5, V12, V24, Count };
+enum class SensorType : uint8_t { Sweep, Temperature, Pressure, Count };
+inline const char *supplyName(Supply s) { return s == Supply::V5 ? "5V" : s == Supply::V12 ? "12V" : s == Supply::V24 ? "24V" : ""; }
+inline const char *sensorName(SensorType t) {
+    return t == SensorType::Sweep ? "Sweep / pot" : t == SensorType::Temperature ? "Temp" : t == SensorType::Pressure ? "Pressure" : "";
 }
-inline const char *presetHint(Preset preset) {
-    switch (preset) {
-    case Preset::Can250k:
-    case Preset::Can500k: return "CH1 = CAN-H, CH2 = CAN-L, grounds to chassis";
-    case Preset::Sensor5V: return "CH1 = sensor signal, ground to sensor ground";
-    default: return "";
-    }
+constexpr uint32_t supplyMillivolts(Supply s) { return s == Supply::V5 ? 5000 : s == Supply::V12 ? 12000 : 24000; }
+// V/div so the supply fits with a division to spare: 5 V at 1, 12 V at 2, 24 V at 5.
+constexpr uint32_t supplyMillivoltsPerDivision(Supply s) { return s == Supply::V5 ? 1000 : s == Supply::V12 ? 2000 : 5000; }
+// Roll timebases (rolling needs 200 ms/div or slower): a sweep 2 s on screen, pressure 5 s, temperature 10 s.
+constexpr uint64_t sensorTimebaseNs(SensorType t) {
+    return t == SensorType::Sweep ? 200000000ULL : t == SensorType::Pressure ? 500000000ULL : 1000000000ULL;
 }
 
 // The V/div at the probe tip, as the nearest range at or above it for the channel's probe ratio.
@@ -56,63 +55,91 @@ inline unsigned rangeFor(uint32_t millivoltsAtTip, const ScopeRequest &request, 
 // The channel's zero line `divisionsUp` above the bottom of the 8-division plot (position 0..160 runs
 // from the top to the bottom, 20 a division).
 constexpr int positionAbove(double divisionsUp) { return int(160 - divisionsUp * 20 + .5); }
+// A level's line as cursors take it (thousandths of the plot from the top) on the 8-division plot.
+inline uint16_t levelPermille(int32_t millivolts, uint32_t millivoltsPerDivision, int position) {
+    const double zero = position * 1000.0 / 160;
+    const double line = zero - double(millivolts) / millivoltsPerDivision * 125;
+    return uint16_t(line < 0 ? 0 : line > 1000 ? 1000 : line + .5);
+}
 
 struct PresetSetup {
     ScopeRequest scope;
     decoding::Settings decoder;
-    int32_t triggerMillivolts = 0; // At the probe tip; the controller turns it into the trigger's code.
+    int32_t triggerMillivolts = 0;         // At the probe tip; the controller turns it into the trigger's code.
+    bool readouts = false;                 // Set the CH1 readouts below.
+    uint32_t readout[scope::ReadoutSelection::PerChannel]{};
+    bool guides = false;                   // Level cursor lines at guideMillivolts on CH1.
+    int32_t guideMillivolts[2]{};
+    const char *hint = "";                 // Shown once applied: how to connect.
 };
-// `current`: the scope and decoder in force, whose other fields (probe ratios, record memory,
-// interleave, the decoder's other protocols) the preset keeps.
-inline PresetSetup setup(Preset preset, const ScopeRequest &current, const decoding::Settings &decoder) {
-    PresetSetup s{current, decoder, 0};
+
+// CAN: both lines overlaid at 0.5 V/div, 0 V half a division above the bottom: -0.25..3.75 V shows
+// recessive 2.5 V and dominant CAN-H 3.5 V / CAN-L 1.5 V. A frame starts with CAN-H rising.
+// `current`: the scope and decoder in force, whose other fields (probe ratios, record memory, the
+// decoder's other protocols) the preset keeps.
+inline PresetSetup canSetup(uint32_t bitrate, const ScopeRequest &current, const decoding::Settings &decoder) {
+    PresetSetup s;
+    s.scope = current; s.decoder = decoder;
     auto &f = s.scope.frontend;
     auto &t = s.scope.trigger;
+    for (unsigned c = 0; c < 2; ++c) {
+        f.enabled[c] = true;
+        f.coupling[c] = scope::Coupling::Dc;
+        f.range[c] = rangeFor(500, s.scope, c);
+        f.position[c] = positionAbove(.5);
+    }
+    f.interleave = false; f.rangeBoost = false; // Both channels: no interleave.
+    s.scope.timebaseNs = scope::Timebases::nearest(bitrate <= 250000 ? 50000 : 20000); // A whole frame across.
     t.type = scope::TriggerType::Edge;
     t.channel = scope::Channel::Ch1;
     t.reject = true;
-    switch (preset) {
-    case Preset::Can250k:
-    case Preset::Can500k:
-        // Both lines overlaid at 0.5 V/div, 0 V half a division above the bottom: -0.25..3.75 V shows
-        // recessive 2.5 V and dominant CAN-H 3.5 V / CAN-L 1.5 V. A frame starts with CAN-H rising.
-        for (unsigned c = 0; c < 2; ++c) {
-            f.enabled[c] = true;
-            f.coupling[c] = scope::Coupling::Dc;
-            f.range[c] = rangeFor(500, s.scope, c);
-            f.position[c] = positionAbove(.5);
-        }
-        f.interleave = false; f.rangeBoost = false;
-        s.scope.timebaseNs = scope::Timebases::nearest(preset == Preset::Can250k ? 50000 : 20000);
-        t.edge = scope::Edge::Rising;
-        t.mode = scope::TriggerMode::Auto; // A dead bus still shows its levels.
-        t.position = 100;                   // 10 % pre-trigger: the frame runs across the screen.
-        s.triggerMillivolts = 3000;
-        s.decoder.enabled = 1;
-        s.decoder.protocol = decoding::Protocol::Can;
-        s.decoder.view = decoding::View::Split;
-        s.decoder.can.source = decoding::CanSource::Difference;
-        s.decoder.can.bitrate = preset == Preset::Can250k ? 250000 : 500000;
-        s.decoder.can.samplePointPermille = 875; // J1939-11 / ISO 11783 bit timing.
-        s.decoder.can.differenceMv = 700;
-        break;
-    case Preset::Sensor5V:
-        // CH1 alone at 1 V/div, 0 V a division above the bottom (-1..7 V): the 5 V reference and a
-        // dropout to 0 both stay on screen. 200 ms/div rolls, to watch a sensor while it is swept.
-        f.enabled[0] = true; f.enabled[1] = false;
-        f.coupling[0] = scope::Coupling::Dc;
-        f.range[0] = rangeFor(1000, s.scope, 0);
-        f.position[0] = positionAbove(1);
-        s.scope.timebaseNs = 200000000;
-        s.scope.rollAuto = true;
-        t.edge = scope::Edge::Falling;
-        t.mode = scope::TriggerMode::Auto;
-        t.position = 500;
-        s.triggerMillivolts = 500; // Below the usual 0.5 V floor: the edge of a dropout.
-        s.decoder.enabled = 0;
-        break;
-    default: break;
-    }
+    t.edge = scope::Edge::Rising;
+    t.mode = scope::TriggerMode::Auto; // A dead bus still shows its levels.
+    t.position = 100;                   // 10 % pre-trigger: the frame runs across the screen.
+    s.triggerMillivolts = 3000;
+    s.decoder.enabled = 1;
+    s.decoder.protocol = decoding::Protocol::Can;
+    s.decoder.view = decoding::View::Split;
+    s.decoder.can.source = decoding::CanSource::Difference;
+    s.decoder.can.bitrate = bitrate;
+    s.decoder.can.samplePointPermille = 875; // J1939-11 / ISO 11783 bit timing.
+    s.decoder.can.differenceMv = 700;
+    s.hint = "CH1 = CAN-H, CH2 = CAN-L, grounds to chassis";
+    return s;
+}
+
+// Sensor test: CH1 alone, 0 V a division above the bottom, rolling; guide lines at 10 % and 90 % of the
+// supply (0.5 / 4.5 V on 5 V) and min / max / average readouts. The decoder goes off.
+inline PresetSetup sensorSetup(Supply supply, SensorType type, const ScopeRequest &current, const decoding::Settings &decoder) {
+    PresetSetup s;
+    s.scope = current; s.decoder = decoder;
+    auto &f = s.scope.frontend;
+    auto &t = s.scope.trigger;
+    const uint32_t perDivision = supplyMillivoltsPerDivision(supply);
+    f.enabled[0] = true; f.enabled[1] = false;
+    f.coupling[0] = scope::Coupling::Dc;
+    f.range[0] = rangeFor(perDivision, s.scope, 0);
+    f.position[0] = positionAbove(1);
+    s.scope.timebaseNs = sensorTimebaseNs(type);
+    s.scope.rollAuto = true;
+    t.type = scope::TriggerType::Edge;
+    t.channel = scope::Channel::Ch1;
+    t.reject = true;
+    t.edge = scope::Edge::Falling;
+    t.mode = scope::TriggerMode::Auto; // Auto at 200 ms/div and slower: roll.
+    t.position = 500;
+    const int32_t low = int32_t(supplyMillivolts(supply) / 10), high = int32_t(supplyMillivolts(supply) * 9 / 10);
+    s.triggerMillivolts = low;
+    s.decoder.enabled = 0;
+    using M = scope::Measurement;
+    const M order[3][4] = {{M::Minimum, M::Maximum, M::Mean, M::PeakToPeak},  // Sweep: the dropouts first.
+                           {M::Mean, M::Minimum, M::Maximum, M::Off},         // Temperature: the reading first.
+                           {M::Mean, M::Minimum, M::Maximum, M::PeakToPeak}}; // Pressure.
+    s.readouts = true;
+    for (unsigned i = 0; i < scope::ReadoutSelection::PerChannel; ++i) s.readout[i] = unsigned(order[unsigned(type) % 3][i]);
+    s.guides = true;
+    s.guideMillivolts[0] = high; s.guideMillivolts[1] = low;
+    s.hint = "CH1 = sensor signal, ground clip to sensor ground";
     return s;
 }
 } // namespace openosc::ag
