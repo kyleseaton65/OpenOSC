@@ -8,13 +8,36 @@ namespace openosc::ui {
 // time (nameId() Count).
 class AgMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Can250k, Can500k, SensorTest, SweepSim, ScopeMenu, Count };
+    enum Row : unsigned { Can250k, Can500k, SensorTest, Simulation, ScopeMenu, Count };
     const char *title() const override { return "AG MODE"; }
     unsigned count() const override { return Count; }
-    PropertyKind kind(unsigned row) const override { return row == SensorTest || row == ScopeMenu ? PropertyKind::Page : PropertyKind::Action; }
+    PropertyKind kind(unsigned row) const override { return row == SensorTest || row == Simulation || row == ScopeMenu ? PropertyKind::Page : PropertyKind::Action; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "Sensor test", "5V sweep sim (GEN)", "Scope channel menu"};
+        static constexpr const char *names[] = {"CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "Sensor test", "Simulation", "Scope channel menu"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
+    }
+    void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
+};
+// AG > Simulation (the generator standing in for a part), and its pages: a list of fixed rows.
+class AgSimulationMenu final : public PropertyList {
+public:
+    enum Row : unsigned { SensorSimulation, Count };
+    const char *title() const override { return "SIMULATION"; }
+    unsigned count() const override { return Count; }
+    PropertyKind kind(unsigned) const override { return PropertyKind::Page; }
+    void name(unsigned row, char *output, size_t capacity) const override {
+        if (capacity) std::snprintf(output, capacity, "%s", row == SensorSimulation ? "Sensor simulation" : "");
+    }
+    void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
+};
+class AgSensorSimMenu final : public PropertyList {
+public:
+    enum Row : unsigned { Sweep5V, Count };
+    const char *title() const override { return "SENSOR SIMULATION"; }
+    unsigned count() const override { return Count; }
+    PropertyKind kind(unsigned) const override { return PropertyKind::Action; }
+    void name(unsigned row, char *output, size_t capacity) const override {
+        if (capacity) std::snprintf(output, capacity, "%s", row == Sweep5V ? "5V sensor sweep" : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
 };
@@ -83,7 +106,7 @@ public:
     }
     // The generator simulating a 5 V pot / pressure sensor (ag::SweepSim) into the ECU's signal pin.
     static AgHookup sweepSim() {
-        AgHookup h("HOOKUP: 5V SWEEP SIM");
+        AgHookup h("HOOKUP: 5V SENSOR SWEEP");
         h.continueText_ = "MENU: start output";
         h.line("Unplug", "The sensor connector");
         h.line("GEN out", "ECU signal pin");

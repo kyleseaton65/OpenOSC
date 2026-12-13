@@ -56,7 +56,7 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     if (outcome != Outcome::Activate && outcome != Outcome::Open) { view_.properties(menu, navigator_); return; }
     const unsigned row = navigator_.row();
     if (row == Menu::SensorTest) { openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_)); return; }
-    if (row == Menu::SweepSim) { openAgHookup(AgTest::SweepSim); return; }
+    if (row == Menu::Simulation) { openPanel(Panel::AgSimulation, ui::AgSimulationMenu()); return; }
     if (row == Menu::Can250k || row == Menu::Can500k) { openAgHookup(row == Menu::Can250k ? AgTest::Can250k : AgTest::Can500k); return; }
     closePanel();
     if (row == Menu::ScopeMenu) scopeKeys(Keypad::Menu, now, false, 0);
@@ -79,7 +79,8 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
     const auto outcome = keys & Keypad::Menu ? Outcome::Activate : navigator_.keys(keys, hookup);
     if (outcome == Outcome::Back) {
         if (agTest_ == AgTest::Sensor) openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_), ui::AgSensorMenu::Start);
-        else openAgMenu(agTest_ == AgTest::Can250k ? ui::AgMenu::Can250k : agTest_ == AgTest::Can500k ? ui::AgMenu::Can500k : ui::AgMenu::SweepSim);
+        else if (agTest_ == AgTest::SweepSim) openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu(), ui::AgSensorSimMenu::Sweep5V);
+        else openAgMenu(agTest_ == AgTest::Can250k ? ui::AgMenu::Can250k : ui::AgMenu::Can500k);
         return;
     }
     if (outcome != Outcome::Activate) { view_.properties(hookup, navigator_); return; }
@@ -143,6 +144,28 @@ bool ApplicationController::applyAgSetup(const ag::PresetSetup &preset, uint32_t
     view_.notify(Tooltip::Done, setup.hint, now);
     return true;
 }
+// AG > Simulation > Sensor simulation > 5V sensor sweep (its hookup screen, then startSweepSim).
+void ApplicationController::agSimulationKeys(uint32_t keys, uint32_t) {
+    if (!keys) return;
+    using Outcome = ui::PropertyNavigator::Outcome;
+    ui::AgSimulationMenu menu;
+    const auto outcome = navigator_.keys(keys, menu);
+    if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::Simulation); return; }
+    if (outcome == Outcome::Open && navigator_.row() == ui::AgSimulationMenu::SensorSimulation) {
+        openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu());
+        return;
+    }
+    view_.properties(menu, navigator_);
+}
+void ApplicationController::agSensorSimKeys(uint32_t keys, uint32_t) {
+    if (!keys) return;
+    using Outcome = ui::PropertyNavigator::Outcome;
+    ui::AgSensorSimMenu menu;
+    const auto outcome = navigator_.keys(keys, menu);
+    if (outcome == Outcome::Back) { openPanel(Panel::AgSimulation, ui::AgSimulationMenu(), ui::AgSimulationMenu::SensorSimulation); return; }
+    if (outcome == Outcome::Activate && navigator_.row() == ui::AgSensorSimMenu::Sweep5V) { openAgHookup(AgTest::SweepSim); return; }
+    view_.properties(menu, navigator_);
+}
 // The simulator plays on GEN: AG is left for the generator screen (MODE then goes on to AG again).
 // The table goes in through the same stage as an AWG file, the output off while it is staged.
 bool ApplicationController::startSweepSim(uint32_t now) {
@@ -172,10 +195,10 @@ bool ApplicationController::startSweepSim(uint32_t now) {
     auto settings = output.settings();
     settings.shape = generator::Shape::Arbitrary;
     settings.arbitrarySamplesPerSecond = Sim::SamplesPerSecond;
-    if (!applyGenerator(settings, now)) { view_.notify(Tooltip::Critical, "Sweep sim: generator refused the rate", now); return false; }
-    if (!requestGeneratorOutput(true, now)) { view_.notify(Tooltip::Critical, "Sweep sim: output did not turn on", now); return false; }
+    if (!applyGenerator(settings, now)) { view_.notify(Tooltip::Critical, "Sensor sweep: generator refused the rate", now); return false; }
+    if (!requestGeneratorOutput(true, now)) { view_.notify(Tooltip::Critical, "Sensor sweep: output did not turn on", now); return false; }
     if (uiReady_) view_.measurement(state_);
-    view_.notify(Tooltip::Done, "5V sweep sim ON: F4 turns the output off", now);
+    view_.notify(Tooltip::Done, "5V sensor sweep ON: F4 turns the output off", now);
     return true;
 }
 } // namespace openosc

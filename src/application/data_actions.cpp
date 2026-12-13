@@ -320,6 +320,8 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
     case Panel::Ag: agKeys(keys, now); break;
     case Panel::AgSensor: agSensorKeys(keys, now); break;
     case Panel::AgHookup: agHookupKeys(keys, now); break;
+    case Panel::AgSimulation: agSimulationKeys(keys, now); break;
+    case Panel::AgSensorSim: agSensorSimKeys(keys, now); break;
     default: editorKeys(keys, now, fine, repeated); break;
     }
 }
