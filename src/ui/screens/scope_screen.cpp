@@ -16,7 +16,8 @@ void ScopeScreen::activate(const ApplicationState &state) {
     valid_ = false;
     status_ = TextId::StatusWaitingForData;
     automatic_=calibrating_=false;
-    host_.status(status_, StatusTone::Warning);
+    ag_ = state.ag; agStatus_[0] = 0;
+    host_.status(ag_ ? TextRef("AG") : status_, StatusTone::Warning);
     // Closing a panel reactivates this screen: a trace still on display keeps its labels.
     const bool traced=host_.waveform().model().hasFrame();
     host_.elements().text(ElementId::Measurements, traced ? "" : tr(TextId::NoCompletedCapture));

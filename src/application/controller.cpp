@@ -399,8 +399,9 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
     if (panel_ == Panel::Sessions && !((events.shortPress | events.longPress) & Keypad::Mode) &&
         !(events.longPress & (Keypad::Menu | Keypad::HoldSave))) { sessionKeys(events, keys, now); return; }
     if ((events.shortPress | events.longPress) & Keypad::Mode) {
-        const auto target = events.shortPress & Keypad::Mode ? nextMode(state_.mode) : heldMode(state_.mode);
-        if (selectMode(target, now) == ModeChange::Refused) view_.notify(Tooltip::Critical, tr(TextId::MsgCannotSwitchMeasurementHardware),now);
+        // AG build: a tap goes Scope -> DMM -> GEN -> AG -> Scope, a hold straight to the DMM (ag/presets.hpp).
+        const auto stop = events.shortPress & Keypad::Mode ? ag::tap(state_.mode, state_.ag) : ag::hold(state_.mode, state_.ag);
+        if (selectStop(stop.mode, stop.ag, now) == ModeChange::Refused) view_.notify(Tooltip::Critical, tr(TextId::MsgCannotSwitchMeasurementHardware),now);
         return;
     }
     if ((events.longPress & Keypad::Menu) && !state_.settingsOpen) {

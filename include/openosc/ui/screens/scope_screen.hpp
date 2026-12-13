@@ -53,6 +53,8 @@ private:
     bool panReverse_ = false;
     void zoomNote(); // Zoom & Pan's factor and arrows in the plot's note (the GEN note returns on the next pass).
     TextRef status_;
+    bool ag_ = false;       // AG mode: the status pill reads "AG <state>".
+    char agStatus_[32] = {};
     scope::TriggerMode triggerMode_ = scope::TriggerMode::Auto;
     scope::TriggerType triggerType_ = scope::TriggerType::Edge;
     DataStatus health_ = DataStatus::NoData;

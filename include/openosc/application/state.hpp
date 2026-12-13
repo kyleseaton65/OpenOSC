@@ -14,6 +14,7 @@ struct MeterSettings {
 };
 struct ApplicationState {
     MeasurementMode mode = MeasurementMode::Oscilloscope;
+    bool ag = false; // AG mode: the scope (later also GEN) with the ag presets (ag/presets.hpp).
     ScopeSettings scope;
     MeterSettings meter;
     bool settingsOpen = false;

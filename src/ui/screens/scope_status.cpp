@@ -1,4 +1,6 @@
 #include "openosc/ui/screens/scope_screen.hpp"
+#include <cstdio>
+#include <cstring>
 
 namespace openosc::ui {
 void ScopeScreen::status(DataStatus health, bool held) {
@@ -42,6 +44,16 @@ void ScopeScreen::status(DataStatus health, bool held) {
     }
     if (automatic_ && (health==DataStatus::Ok || health==DataStatus::NoData)) { text = TextId::StatusAutoSetup; tone = StatusTone::Warning; }
     if (calibrating_ && (health==DataStatus::Ok || health==DataStatus::NoData)) { text = TextId::StatusCalibrating; tone = StatusTone::Warning; }
+    if (ag_) { // AG mode: the same state, marked AG (a pointer of its own, compared by its text).
+        char shown[sizeof agStatus_];
+        std::snprintf(shown, sizeof shown, "AG %s", text.text());
+        if (std::strcmp(shown, agStatus_) != 0 || status_.id != text.id || status_.raw != text.raw) {
+            status_ = text;
+            std::memcpy(agStatus_, shown, sizeof agStatus_);
+            host_.status(TextRef(agStatus_), tone);
+        }
+        return;
+    }
     if (status_.id != text.id || status_.raw != text.raw) { // A rebuilt view (a theme, a language) starts again in build().
         status_ = text;
         host_.status(text, tone);
