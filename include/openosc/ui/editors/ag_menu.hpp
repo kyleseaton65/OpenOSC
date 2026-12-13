@@ -64,7 +64,6 @@ public:
     // CAN (bitrate) or a sensor test (supply, type).
     static AgHookup can(uint32_t bitrate) {
         AgHookup h(bitrate == 250000 ? "HOOKUP: CAN 250k" : "HOOKUP: CAN 500k");
-        h.line("Key", "ON, bus powered");
         h.line("CH1 tip", "CAN-H (9-pin C)");
         h.line("CH2 tip", "CAN-L (9-pin D)");
         h.line("Grounds", "Chassis (9-pin A)");
@@ -73,7 +72,6 @@ public:
     }
     static AgHookup sensor(ag::Supply supply, ag::SensorType type) {
         AgHookup h(type == ag::SensorType::Sweep ? "HOOKUP: SWEEP / POT" : type == ag::SensorType::Temperature ? "HOOKUP: TEMP SENSOR" : "HOOKUP: PRESSURE");
-        h.line("Key", "ON, engine off");
         h.line("CH1 tip", "Back-probe signal wire");
         h.line("Ground", "Sensor ground");
         h.line("Then", type == ag::SensorType::Sweep ? "Move slowly end to end" : type == ag::SensorType::Temperature ? "Wiggle the harness" : "Load and unload system");
