@@ -345,6 +345,8 @@ void ApplicationController::scopeKeys(uint32_t keys, uint32_t now, bool fine, ui
     if (keys & Keypad::F4) {
         const auto &cursors = view_.waveform().options().cursors;
         if (focus_ == plot::Focus::Zoom) leaveZoom(); // Back, the view as zoomed and panned.
+        // AG: the sensor guide lines are cursors, but F4 stays Analyze / Display there.
+        else if (state_.ag) openAnalyze(0);
         else if (focus_ == plot::Focus::Cursor) { // Next line, as on the factory firmware.
             cursors_.next(cursors);
             setScopeFocus(plot::Focus::Cursor);
