@@ -213,6 +213,7 @@ bool ApplicationController::startSweepSim(uint32_t now, bool calibration) {
     awgRevision_ = output.snapshot().arbitraryRevision;
     auto settings = output.settings();
     settings.shape = generator::Shape::Arbitrary;
+    settings.amplitudeMillivolts = 2000; // As calibrated (GEN calibration steps at Amplitude 2.0 V).
     settings.arbitrarySamplesPerSecond = calibration ? Steps::SamplesPerSecond : Sim::SamplesPerSecond;
     if (!applyGenerator(settings, now)) { view_.notify(Tooltip::Critical, "Sensor sweep: generator refused the rate", now); return false; }
     if (!requestGeneratorOutput(true, now)) { view_.notify(Tooltip::Critical, "Sensor sweep: output did not turn on", now); return false; }
