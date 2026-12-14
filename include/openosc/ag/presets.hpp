@@ -71,6 +71,7 @@ struct PresetSetup {
     bool guides = false;                   // Level cursor lines at guideMillivolts on CH1.
     int32_t guideMillivolts[2]{};
     const char *hint = "";                 // Shown once applied: how to connect.
+    bool smooth = false;                   // Samples Auto (HD mean on noise around a slow signal), else Peak.
 };
 
 // CAN: both lines overlaid at 0.5 V/div, 0 V half a division above the bottom: -0.25..3.75 V shows
@@ -138,6 +139,7 @@ inline PresetSetup sensorSetup(Supply supply, SensorType type, const ScopeReques
     s.readouts = true;
     for (unsigned i = 0; i < scope::ReadoutSelection::PerChannel; ++i) s.readout[i] = unsigned(order[unsigned(type) % 3][i]);
     s.guides = true;
+    s.smooth = true;
     s.guideMillivolts[0] = high; s.guideMillivolts[1] = low;
     s.hint = "CH1 = sensor signal, ground clip to sensor ground";
     return s;

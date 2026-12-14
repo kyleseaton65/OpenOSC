@@ -534,7 +534,7 @@ private:
     bool applyAgSetup(const ag::PresetSetup &setup, uint32_t now);
     void leaveAg(uint32_t now);
     struct AgSaved {
-        ScopeRequest scope; decoding::Settings decoder; scope::ReadoutSelection measurements; plot::CursorOptions cursors;
+        ScopeRequest scope; decoding::Settings decoder; scope::ReadoutSelection measurements; plot::CursorOptions cursors; plot::Reduction reduction = plot::Reduction::Peak;
         bool valid = false;
     } agSaved_;
     ag::Supply agSupply_ = ag::Supply::V5;

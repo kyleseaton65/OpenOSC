@@ -28,6 +28,7 @@ ApplicationController::ModeChange ApplicationController::selectStop(MeasurementM
         agSaved_.decoder = prefs_.scope.decoder;
         agSaved_.measurements = state_.scope.measurements;
         agSaved_.cursors = uiReady_ ? view_.waveform().options().cursors : plot::CursorOptions{};
+        agSaved_.reduction = uiReady_ ? view_.waveform().options().reduction : plot::Reduction::Peak;
         agSaved_.valid = true;
         if (uiReady_) openAgMenu();
     }
@@ -40,7 +41,13 @@ void ApplicationController::leaveAg(uint32_t now) {
     applyFollowing(agSaved_.scope, now, ScopeApply::Configure, LevelIntent::Set);
     remoteDecoder(agSaved_.decoder, now);
     applyMeasurements(agSaved_.measurements, now);
-    if (uiReady_) { view_.waveform().cursorLines(agSaved_.cursors); queuePlotSave(now); }
+    if (uiReady_) {
+        view_.waveform().cursorLines(agSaved_.cursors);
+        auto options = view_.waveform().options();
+        options.reduction = agSaved_.reduction;
+        view_.waveform().configure(options);
+        queuePlotSave(now);
+    }
 }
 void ApplicationController::openAgMenu(unsigned row) {
     if (!uiReady_) return;
@@ -139,6 +146,9 @@ bool ApplicationController::applyAgSetup(const ag::PresetSetup &preset, uint32_t
             cursors.yB = ag::levelPermille(setup.guideMillivolts[1], perDivision, f.position[0]);
         }
         view_.waveform().cursorLines(cursors);
+        auto options = view_.waveform().options(); // Sensors: Samples Auto takes out the noise fuzz; CAN keeps Peak.
+        options.reduction = setup.smooth ? plot::Reduction::Adaptive : plot::Reduction::Peak;
+        view_.waveform().configure(options);
         queuePlotSave(now);
         view_.measurement(state_); // The footer shows the readouts chosen.
     }
