@@ -60,6 +60,8 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     if (row == Menu::Can250k || row == Menu::Can500k) { openAgHookup(row == Menu::Can250k ? AgTest::Can250k : AgTest::Can500k); return; }
     closePanel();
     if (row == Menu::ScopeMenu) scopeKeys(Keypad::Menu, now, false, 0);
+    // With the guide lines on, F4 steps the cursors and MENU is AG's: Analyze is reached from here.
+    if (row == Menu::AnalyzeMenu) openAnalyze(0);
 }
 // The hookup screen of a test: its lines, the cursor on Continue (MENU goes straight on).
 static ui::AgHookup hookupOf(unsigned test, ag::Supply supply, ag::SensorType type) {

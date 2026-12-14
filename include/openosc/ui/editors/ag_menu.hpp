@@ -8,12 +8,12 @@ namespace openosc::ui {
 // time (nameId() Count).
 class AgMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Can250k, Can500k, SensorTest, Simulation, ScopeMenu, Count };
+    enum Row : unsigned { Can250k, Can500k, SensorTest, Simulation, ScopeMenu, AnalyzeMenu, Count };
     const char *title() const override { return "AG MODE"; }
     unsigned count() const override { return Count; }
-    PropertyKind kind(unsigned row) const override { return row == SensorTest || row == Simulation || row == ScopeMenu ? PropertyKind::Page : PropertyKind::Action; }
+    PropertyKind kind(unsigned row) const override { return row == SensorTest || row == Simulation || row == ScopeMenu || row == AnalyzeMenu ? PropertyKind::Page : PropertyKind::Action; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "Sensor test", "Simulation", "Scope channel menu"};
+        static constexpr const char *names[] = {"CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "Sensor test", "Simulation", "Scope channel menu", "Analyze / Display menu"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
