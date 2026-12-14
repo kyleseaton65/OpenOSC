@@ -157,7 +157,7 @@ void ApplicationController::agSimulationKeys(uint32_t keys, uint32_t) {
     }
     view_.properties(menu, navigator_);
 }
-void ApplicationController::agSensorSimKeys(uint32_t keys, uint32_t) {
+void ApplicationController::agSensorSimKeys(uint32_t keys, uint32_t now) {
     if (!keys) return;
     using Outcome = ui::PropertyNavigator::Outcome;
     ui::AgSensorSimMenu menu;
