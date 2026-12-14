@@ -164,13 +164,20 @@ void ApplicationController::agSensorSimKeys(uint32_t keys, uint32_t) {
     const auto outcome = navigator_.keys(keys, menu);
     if (outcome == Outcome::Back) { openPanel(Panel::AgSimulation, ui::AgSimulationMenu(), ui::AgSimulationMenu::SensorSimulation); return; }
     if (outcome == Outcome::Activate && navigator_.row() == ui::AgSensorSimMenu::Sweep5V) { openAgHookup(AgTest::SweepSim); return; }
+    if (outcome == Outcome::Activate && navigator_.row() == ui::AgSensorSimMenu::CalibrationSteps) { // Bench only: GEN into CH1.
+        closePanel();
+        startSweepSim(now, true);
+        return;
+    }
     view_.properties(menu, navigator_);
 }
 // The simulator plays on GEN: AG is left for the generator screen (MODE then goes on to AG again).
 // The table goes in through the same stage as an AWG file, the output off while it is staged.
-bool ApplicationController::startSweepSim(uint32_t now) {
+bool ApplicationController::startSweepSim(uint32_t now, bool calibration) {
     using Stage = generator::ArbitraryBanks::Stage;
     using Sim = ag::SweepSim;
+    using Steps = ag::CalibrationSteps;
+    const unsigned points = calibration ? Steps::Points : Sim::Points;
     if (data_.zeroBusy() || bodeOwns()) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgGeneratorInUse), now); return false; }
     if (selectStop(MeasurementMode::Generator, false, now) != ModeChange::Selected) {
         view_.notify(Tooltip::Critical, tr(TextId::MsgCannotSwitchMeasurementHardware), now);
@@ -183,22 +190,22 @@ bool ApplicationController::startSweepSim(uint32_t now) {
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgAwgMemoryInUseOverUsb), now);
         return false;
     }
-    for (unsigned i = 0; i < Sim::Points; ++i)
-        if (!output.putArbitrary(owner, i, Sim::code(i))) { output.abortArbitrary(owner); return false; }
-    if (!commitArbitrary(owner, Sim::Points, generator::ArbitrarySource::File, now)) {
+    for (unsigned i = 0; i < points; ++i)
+        if (!output.putArbitrary(owner, i, calibration ? Steps::code(i) : Sim::code(i))) { output.abortArbitrary(owner); return false; }
+    if (!commitArbitrary(owner, points, generator::ArbitrarySource::File, now)) {
         output.abortArbitrary(owner);
         view_.notify(Tooltip::Critical, tr(TextId::MsgNotLoadedWaveformMemoryOrRateUnavailable), now);
         return false;
     }
-    std::snprintf(awgFile_, sizeof awgFile_, "%s", "AG 5V SWEEP");
+    std::snprintf(awgFile_, sizeof awgFile_, "%s", calibration ? "AG GEN STEPS" : "AG 5V SWEEP");
     awgRevision_ = output.snapshot().arbitraryRevision;
     auto settings = output.settings();
     settings.shape = generator::Shape::Arbitrary;
-    settings.arbitrarySamplesPerSecond = Sim::SamplesPerSecond;
+    settings.arbitrarySamplesPerSecond = calibration ? Steps::SamplesPerSecond : Sim::SamplesPerSecond;
     if (!applyGenerator(settings, now)) { view_.notify(Tooltip::Critical, "Sensor sweep: generator refused the rate", now); return false; }
     if (!requestGeneratorOutput(true, now)) { view_.notify(Tooltip::Critical, "Sensor sweep: output did not turn on", now); return false; }
     if (uiReady_) view_.measurement(state_);
-    view_.notify(Tooltip::Done, "5V sensor sweep ON: F4 turns the output off", now);
+    view_.notify(Tooltip::Done, calibration ? "GEN steps ON: bytes 0,51,102,153,204,255, 2 s each" : "5V sensor sweep ON: F4 turns the output off", now);
     return true;
 }
 } // namespace openosc

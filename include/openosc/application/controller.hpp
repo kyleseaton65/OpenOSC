@@ -530,7 +530,7 @@ private:
     void agSensorSimKeys(uint32_t keys, uint32_t now);
     enum class AgTest : uint8_t { Can250k, Can500k, Sensor, SweepSim } agTest_ = AgTest::Can250k; // The hookup screen's test.
     void openAgHookup(AgTest test);
-    bool startSweepSim(uint32_t now); // AG > 5V sweep sim: the table, GEN, output on.
+    bool startSweepSim(uint32_t now, bool calibration = false); // AG sensor simulation: the table, GEN, output on.
     bool applyAgSetup(const ag::PresetSetup &setup, uint32_t now);
     void leaveAg(uint32_t now);
     struct AgSaved {

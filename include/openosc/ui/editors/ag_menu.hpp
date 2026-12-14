@@ -32,12 +32,12 @@ public:
 };
 class AgSensorSimMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Sweep5V, Count };
+    enum Row : unsigned { Sweep5V, CalibrationSteps, Count };
     const char *title() const override { return "SENSOR SIMULATION"; }
     unsigned count() const override { return Count; }
     PropertyKind kind(unsigned) const override { return PropertyKind::Action; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        if (capacity) std::snprintf(output, capacity, "%s", row == Sweep5V ? "5V sensor sweep" : "");
+        if (capacity) std::snprintf(output, capacity, "%s", row == Sweep5V ? "5V sensor sweep" : row == CalibrationSteps ? "GEN calibration steps" : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
 };

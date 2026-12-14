@@ -162,4 +162,15 @@ struct SweepSim {
         return uint16_t(byte * 4095.0 / 255 + .5);
     }
 };
+// Generator calibration steps: six flat levels across the module's whole range (bytes 0, 51, ..., 255),
+// 2 s each, to measure its volts per byte where the sweep needs them.
+struct CalibrationSteps {
+    static constexpr unsigned Points = 252, Steps = 6, PerStep = Points / Steps; // 42 points a step.
+    static constexpr uint32_t SamplesPerSecond = 21;                              // 2 s a step, 12 s a cycle.
+    static constexpr uint8_t byteOf(unsigned step) { return uint8_t(step * 51); }
+    static uint16_t code(unsigned index) {
+        const unsigned step = index / PerStep < Steps ? index / PerStep : Steps - 1;
+        return uint16_t(byteOf(step) * 4095u / 255u); // Exactly that byte (round(code * 255 / 4095)).
+    }
+};
 } // namespace openosc::ag
