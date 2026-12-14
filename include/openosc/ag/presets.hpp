@@ -148,8 +148,8 @@ inline PresetSetup sensorSetup(Supply supply, SensorType type, const ScopeReques
 // Sensor simulation (AG > Simulation > Sensor simulation > 5V sensor sweep): the generator's Arbitrary
 // table, a triangle 0.5 V -> 4.5 V -> 0.5 V that a pot or pressure sensor would give, played slowly.
 // The ZT706S module plays bytes (code * 255 / 4095). Measured on Kyle's ZT706S with GEN calibration
-// steps (2026-12-14, CH1, no load): byte 0 -> 0 V, 51 -> 1.27 V, 102 -> 2.56 V, 153 -> 3.89 V, and
-// 204 and 255 both clip at about 5.08 V. Between the points the table is linear; above 153 it keeps
+// steps (2026-12-14, CH1, no load, CSV means): byte 0 -> -0.017 V, 51 -> 1.287, 102 -> 2.573, 153 -> 3.895, and
+// 204 and 255 both clip at about 5.13 V. Between the points the table is linear; above 153 it keeps
 // the 102..153 slope, which 4.5 V (about byte 176) stays under the clip with.
 struct SweepSim {
     static constexpr unsigned Points = 255;                 // The ZT706S module's most.
@@ -157,7 +157,7 @@ struct SweepSim {
     static constexpr uint32_t SamplesPerSecond = 26;         // 255 points: one sweep up and down in ~9.8 s.
     static constexpr unsigned CalPoints = 4;
     static constexpr double CalByte[CalPoints] = {0, 51, 102, 153};
-    static constexpr double CalMillivolts[CalPoints] = {0, 1270, 2560, 3890};
+    static constexpr double CalMillivolts[CalPoints] = {-17, 1287, 2573, 3895};
     static double byteFor(double mv) {
         unsigned k = 0;
         while (k + 2 < CalPoints && mv > CalMillivolts[k + 1]) ++k; // The segment, the last one extended.
