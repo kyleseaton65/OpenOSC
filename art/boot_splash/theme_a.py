@@ -52,7 +52,7 @@ def themed(row_col, pulse_col):
         im.paste(Image.blend(im.crop((0, (H - 20) * S, W * S, H * S)), band, 0.82), (0, (H - 20) * S))
         d = ImageDraw.Draw(im)
         d.line(s(0, H - 20, W, H - 20), fill=GRID, width=S)
-        text_c(d, 160, H - 15.5, CREDIT, font("Inter-SemiBold.otf", 10.5), MUTED)
+        text_c(d, 160, H - 15.5, CREDIT, font("Inter-SemiBold.otf", 9.5), MUTED)
     return im
 
 out = sys.argv[1]
