@@ -4,7 +4,7 @@
 using helpers from `concepts.py` and the Inter fonts (`/usr/share/fonts/opentype/inter/`).
 
 ```sh
-python3 art/boot_splash/theme_a.py /tmp/out "Based on OpenOSC (GPL-3.0)  ·  OpenAG Meter by Kyle Seaton"
+python3 art/boot_splash/theme_a.py /tmp/out "Based on OpenOSC (GPL-3.0)  ·  by Kyle Seaton"
 ```
 
 The result (`concept-A1.png`) is quantised to 256 colours and stored as
