@@ -117,6 +117,9 @@ public:
     lv_obj_t *element(ElementId id) { return host_.elements().get(id); }
     void properties(const ui::PropertyList &properties, unsigned selected); // Browsing on `selected`.
     void properties(const ui::PropertyList &properties, const ui::PropertyNavigator &navigator);
+    // A page of written text (AG instructions) under `title`, scrolled down `scroll` lines; returns the
+    // scroll it shows (clamped to the last line).
+    unsigned textPage(const char *title, const char *body, unsigned scroll);
     void frequencyEditor(const ui::FrequencyEditor &editor);
     // A line typed on the on-screen keyboard (a Wi-Fi password), for `target` (the network).
     void keyboard(ui::TextRef title, const char *target, const ui::TextKeyboard &keyboard);

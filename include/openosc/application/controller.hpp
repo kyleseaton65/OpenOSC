@@ -538,6 +538,7 @@ private:
         bool valid = false;
     } agSaved_;
     ag::Supply agSupply_ = ag::Supply::V5;
+    unsigned agScroll_ = 0; // The instructions page: lines scrolled down.
     ag::SensorType agType_ = ag::SensorType::Sweep;
     // Menus over SCPI (GitHub #333, remote/menus.cpp): a host reads a menu's row by its token and sets it
     // through the panel's own list and apply path (MenuRows), and runs Analyze's and the Bode panel's

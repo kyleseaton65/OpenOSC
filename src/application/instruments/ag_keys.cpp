@@ -70,29 +70,37 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     // With the guide lines on, F4 steps the cursors and MENU is AG's: Analyze is reached from here.
     if (row == Menu::AnalyzeMenu) openAnalyze(0);
 }
-// The hookup screen of a test: its lines, the cursor on Continue (MENU goes straight on).
-static ui::AgHookup hookupOf(unsigned test, ag::Supply supply, ag::SensorType type) {
-    return test == 0 ? ui::AgHookup::can(250000) : test == 1 ? ui::AgHookup::can(500000) : test == 3 ? ui::AgHookup::sweepSim()
-         : ui::AgHookup::sensor(supply, type);
+// The instructions page of a test (its written steps, in place of a menu).
+static ui::AgInstructions instructionsOf(unsigned test, ag::Supply supply, ag::SensorType type) {
+    return test == 0 ? ui::AgInstructions::can(250000) : test == 1 ? ui::AgInstructions::can(500000)
+         : test == 3 ? ui::AgInstructions::sweepSim() : ui::AgInstructions::sensor(supply, type);
 }
 void ApplicationController::openAgHookup(AgTest test) {
     agTest_ = test;
-    const auto hookup = hookupOf(unsigned(test), agSupply_, agType_);
-    openPanel(Panel::AgHookup, hookup, 0); // The steps from the top.
+    panel_ = Panel::AgHookup;
+    agScroll_ = 0; // From the top.
+    if (uiReady_) {
+        const auto page = instructionsOf(unsigned(test), agSupply_, agType_);
+        agScroll_ = view_.textPage(page.title(), page.body(), agScroll_);
+    }
 }
+// UP/DOWN scroll the page, MENU goes on, F4 (or LEFT) goes back to the choice.
 void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
     if (!keys) return;
-    using Outcome = ui::PropertyNavigator::Outcome;
-    auto hookup = hookupOf(unsigned(agTest_), agSupply_, agType_);
-    // MENU on any line goes on (the lines themselves are only read).
-    const auto outcome = keys & Keypad::Menu ? Outcome::Activate : navigator_.keys(keys, hookup);
-    if (outcome == Outcome::Back) {
+    if (keys & (Keypad::F4 | Keypad::Left)) {
         if (agTest_ == AgTest::Sensor) openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_), ui::AgSensorMenu::Start);
         else if (agTest_ == AgTest::SweepSim) openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu(), ui::AgSensorSimMenu::Sweep5V);
         else openAgMenu(agTest_ == AgTest::Can250k ? ui::AgMenu::Can250k : ui::AgMenu::Can500k);
         return;
     }
-    if (outcome != Outcome::Activate) { view_.properties(hookup, navigator_); return; }
+    if (!(keys & Keypad::Menu)) {
+        if (keys & Keypad::Up) { if (agScroll_) --agScroll_; }
+        else if (keys & Keypad::Down) ++agScroll_;
+        else return;
+        const auto page = instructionsOf(unsigned(agTest_), agSupply_, agType_);
+        agScroll_ = view_.textPage(page.title(), page.body(), agScroll_);
+        return;
+    }
     closePanel();
     if (agTest_ == AgTest::SweepSim) { startSweepSim(now); return; }
     if (agTest_ == AgTest::Sensor) applyAgSetup(ag::sensorSetup(agSupply_, agType_, data_.scopeRequest(), prefs_.scope.decoder), now);

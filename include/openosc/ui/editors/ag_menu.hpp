@@ -79,59 +79,57 @@ private:
 } // namespace openosc::ui
 
 namespace openosc::ui {
-// AG: how to connect for the test just picked, before the scope is set up. It opens on its first line;
-// MENU on any row goes on, F4 back to the choice. Each line: a short label and what to do.
-class AgHookup final : public PropertyList {
+// AG: the written instructions for the test just picked, shown as a page of text before the scope is
+// set up (ApplicationView::textPage). UP/DOWN scroll a long page, MENU goes on, F4 goes back.
+class AgInstructions final {
 public:
-    static constexpr unsigned MaxLines = 6;
-    // CAN (bitrate) or a sensor test (supply, type).
-    static AgHookup can(uint32_t bitrate) {
-        AgHookup h(bitrate == 250000 ? "HOOKUP: CAN 250k" : "HOOKUP: CAN 500k");
-        h.line("CH1 tip", "CAN-H (9-pin C)");
-        h.line("CH2 tip", "CAN-L (9-pin D)");
-        h.line("Grounds", "Chassis (9-pin A)");
-        h.line("Good", "Idle 2.5V, H 3.5 / L 1.5");
-        return h;
+    static AgInstructions can(uint32_t bitrate) {
+        AgInstructions page(bitrate == 250000 ? "CAN BUS 250k (J1939 / ISOBUS)" : "CAN BUS 500k");
+        page.text("Connect the CH1 probe tip to CAN-H. Connect the CH2 probe tip to CAN-L. Clip both probe grounds "
+                  "to chassis ground.\n\n"
+                  "A healthy bus idles at about 2.5 V on both lines. When it's active, CAN-H rises to about 3.5 V "
+                  "and CAN-L drops to about 1.5 V.\n\n"
+                  "Press MENU to set up the scope, or F4 to go back.");
+        return page;
     }
-    static AgHookup sensor(ag::Supply supply, ag::SensorType type) {
-        AgHookup h(type == ag::SensorType::Sweep ? "HOOKUP: SWEEP / POT" : type == ag::SensorType::Temperature ? "HOOKUP: TEMP SENSOR" : "HOOKUP: PRESSURE");
-        h.line("CH1 tip", "Back-probe signal wire");
-        h.line("Ground", "Sensor ground");
-        h.line("Then", type == ag::SensorType::Sweep ? "Move slowly end to end" : type == ag::SensorType::Temperature ? "Wiggle the harness" : "Load and unload system");
+    static AgInstructions sensor(ag::Supply supply, ag::SensorType type) {
+        using T = ag::SensorType;
+        AgInstructions page(type == T::Sweep ? "SENSOR TEST: SWEEP / POT" : type == T::Temperature ? "SENSOR TEST: TEMPERATURE"
+                                                                                                    : "SENSOR TEST: PRESSURE");
         const uint32_t mv = ag::supplyMillivolts(supply);
         const unsigned low = mv / 1000, high = mv * 9 / 1000; // Tenths of a volt: 10 % and 90 % of the supply.
-        std::snprintf(h.good_, sizeof h.good_, "%u.%u-%u.%uV, no dropouts", low / 10, low % 10, high / 10, high % 10);
-        h.line("Good", nullptr); // good_: this object's own text (a copy keeps its own).
-        return h;
+        char range[24];
+        std::snprintf(range, sizeof range, "%u.%u V and %u.%u V", low / 10, low % 10, high / 10, high % 10);
+        const char *check =
+            type == T::Sweep ? "Move the sensor slowly from one end of its travel to the other. The signal should rise or "
+                               "fall smoothly between %s with no dropouts or spikes."
+          : type == T::Temperature ? "Wiggle the harness and connector while you watch the trace. A good sensor gives a "
+                                     "steady line between %s with no dropouts."
+          : "Load and unload the system. The signal should follow the pressure smoothly between %s with no dropouts.";
+        char line[200];
+        std::snprintf(line, sizeof line, check, range);
+        std::snprintf(page.body_, sizeof page.body_,
+                      "Back-probe the sensor's signal wire with the CH1 probe tip. Clip the ground to the sensor ground."
+                      "\n\n%s\n\nPress MENU to set up the scope, or F4 to go back.", line);
+        return page;
     }
     // The generator simulating a 5 V pot / pressure sensor (ag::SweepSim) into the ECU's signal pin.
-    static AgHookup sweepSim() {
-        AgHookup h("HOOKUP: 5V SENSOR SWEEP");
-        h.continueText_ = "MENU: start output";
-        h.line("Unplug", "The sensor connector");
-        h.line("GEN out", "ECU signal pin");
-        h.line("GEN gnd", "Sensor ground pin");
-        h.line("Never", "Onto the 5V ref wire");
-        h.line("Output", "0.5-4.5V, ~10 s sweep");
-        return h;
+    static AgInstructions sweepSim() {
+        AgInstructions page("SIMULATE: 5V SENSOR SWEEP");
+        page.text("Unplug the sensor's connector. Connect GEN out to the ECU's signal pin, and GEN ground to the "
+                  "sensor ground pin.\n\n"
+                  "Never connect GEN to the 5 V reference wire.\n\n"
+                  "The output sweeps from 0.5 V to 4.5 V over about 10 seconds, then repeats. Press F4 to turn the "
+                  "output off.\n\n"
+                  "Press MENU to start the output, or F4 to go back.");
+        return page;
     }
-    unsigned continueRow() const { return lines_; }
-    const char *title() const override { return title_; }
-    unsigned count() const override { return lines_ + 1; }
-    PropertyKind kind(unsigned row) const override { return row < lines_ ? PropertyKind::Info : PropertyKind::Action; }
-    void name(unsigned row, char *output, size_t capacity) const override {
-        if (capacity) std::snprintf(output, capacity, "%s", row < lines_ ? labels_[row] : continueText_);
-    }
-    void value(unsigned row, char *output, size_t capacity) const override {
-        if (capacity) std::snprintf(output, capacity, "%s", row < lines_ ? texts_[row] ? texts_[row] : good_ : "");
-    }
+    const char *title() const { return title_; }
+    const char *body() const { return body_; }
 private:
-    explicit AgHookup(const char *title) : title_(title) {}
-    void line(const char *label, const char *text) { if (lines_ < MaxLines) { labels_[lines_] = label; texts_[lines_] = text; ++lines_; } }
+    explicit AgInstructions(const char *title) : title_(title) {}
+    void text(const char *body) { std::snprintf(body_, sizeof body_, "%s", body); }
     const char *title_;
-    const char *labels_[MaxLines]{}, *texts_[MaxLines]{};
-    unsigned lines_ = 0;
-    char good_[32] = {};
-    const char *continueText_ = "MENU: continue to scope";
+    char body_[640] = {};
 };
 } // namespace openosc::ui

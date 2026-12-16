@@ -57,6 +57,37 @@ void ApplicationView::properties(const ui::PropertyList &properties, const ui::P
     }
     choice(properties, navigator, 24);
 }
+unsigned ApplicationView::textPage(const char *title, const char *body, unsigned scroll) {
+    menuFrame(title, true);
+    constexpr int Left = 10, Top = 30, Width = 284;
+    const int height = MenuHeight - Top - 6;
+    const int line = lv_font_get_line_height(font(12));
+    // The text in a clipping box: a page longer than the box moves up a line per step.
+    auto *box = lv_obj_create(menu_);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_pos(box, Left, Top);
+    lv_obj_set_size(box, Width, height);
+    lv_obj_set_scrollable(box, false);
+    lv_obj_set_clickable(box, false);
+    auto *text = label(box, body, 0, 0);
+    lv_obj_set_width(text, Width);
+    lv_label_set_long_mode(text, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_font(text, font(12), 0);
+    lv_obj_update_layout(text);
+    const int full = lv_obj_get_height(text);
+    const unsigned last = full > height && line > 0 ? unsigned((full - height + line - 1) / line) : 0;
+    scroll = std::min(scroll, last);
+    lv_obj_set_y(text, -int(scroll) * line);
+    if (last) { // Where the page is: the step of the scroll, as the menus' page counter.
+        char page[24];
+        std::snprintf(page, sizeof page, "%u/%u", scroll + 1, last + 1);
+        auto *counter = menuContent_.text(menu_, page, 252, 7);
+        lv_obj_set_size(counter, 40, 16);
+        lv_obj_set_style_text_align(counter, LV_TEXT_ALIGN_RIGHT, 0);
+    }
+    host_.parameters().select(mode_ == MeasurementMode::Generator ? 2 : 3);
+    return scroll;
+}
 void ApplicationView::choice(const ui::PropertyList &list, const ui::PropertyNavigator &navigator, int top) {
     if (navigator.mode() == ui::PropertyNavigator::Mode::Choice)
         choicePopup_.show(menu_, top, list, navigator.row(), navigator.draft(), menuPalette_);
