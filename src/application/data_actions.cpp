@@ -51,6 +51,7 @@ PreferencesResult ApplicationController::applyDataPreferences() {
     if (result.generator) InstrumentState::capture(data_.generator().settings(),prefs_);
     result.meterRequested = data_.meterEnabled();
     data_.meter().configureTemperature(prefs_.meter.temperature, data_.nowUs());
+    data_.meter().configureCurrentLoop(prefs_.meter.currentLoop);
     if (result.meterRequested) {
         result.meter = data_.selectDmmFunction(dmm::Function(prefs_.meterFunction));
         meterRestore_.arm(result.meter);
@@ -92,6 +93,7 @@ ApplicationController::ModeChange ApplicationController::selectMode(MeasurementM
     ++counterEpoch_; // The counter overlay averages a Scope visit only.
     state_.settingsOpen = false;
     panel_ = Panel::None;
+    beginScopeMenu(); // The Scope menus' way back goes with their panel.
     if (previousMeasurement != data_.measurementMode() && usb_) usb_->profileChanged(now);
     if (state_.mode == MeasurementMode::Multimeter && !data_.parallel()) {
         // Entering the DMM screen starts a new ampere-hour count (GitHub #132), also from GEN, where the
@@ -336,6 +338,7 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
     case Panel::MeterAppearance: meterAppearanceKeys(keys, now); break;
     case Panel::MeterHold: meterHoldKeys(keys, now); break;
     case Panel::MeterVoltageWarning: meterVoltageWarningKeys(keys, now); break;
+    case Panel::MeterCurrentLoop: meterCurrentLoopKeys(keys, now); break;
     case Panel::MeterLog: meterLogKeys(keys, now); break;
     case Panel::Sessions: break; // onKeys hands it its keys (sessionKeys).
     case Panel::MeterLayout: meterLayoutKeys(keys, now); break;
@@ -352,7 +355,7 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
 }
 void ApplicationController::dataKeys(uint32_t keys, uint32_t now, bool fine, uint32_t repeated) {
     if (!keys) return;
-    analyzeRow_ = ~0U; // No panel open (also after MODE, which drops it without closePanel).
+    beginScopeMenu(); // No panel open (also after MODE, which drops it without closePanel).
     // AG mode: MENU opens the AG menu (its last row opens the scope's own channel menu).
     if (state_.ag && state_.mode == MeasurementMode::Oscilloscope && (keys & Keypad::Menu)) { openAgMenu(); return; }
     switch (state_.mode) {

@@ -8,7 +8,7 @@
 #include "openosc/settings/color_value.hpp"
 
 namespace openosc::plot {
-// The plot's colours. trigger: FollowSource draws the trigger marks in the source channel's colour;
+// The plot's colours. FollowSource uses the channel colour for the level and cursor ink for the time marker.
 // tagText: Contrast writes on a coloured tag (zero tags, the active cursor's) in the ink that
 // contrasts with that tag (ColorContrast); readout: neutral texts on the plot (scales, record-edge
 // and spectrum labels). The Scope appearance's Trigger, TagText and Readout roles (ScopeLook).
@@ -60,6 +60,11 @@ private:
     void density(unsigned channel); // A graded channel's density plane, from its own palette (GitHub #85).
     bool densityShown(unsigned channel) const; // Graded with levels to draw: no trace, no glow over it.
     void spectrum();
+    [[gnu::noinline]] void waterfall(); // The FFT waterfall's rows, sweep marker and frequency strip (GitHub #571).
+    void unavailable(); // The FFT has no result: its note in the plot.
+    // The FFT caption ("FFT CH1 AC Hann N2048", or a shorter one) within `room` pixels where it can be
+    // made to fit: its box width, 0 when even the short caption does not fit; `size` its text size.
+    int spectrumCaption(const char *prefix, char *label, size_t capacity, int room, unsigned &size) const;
     void persistence();
     void markers();
     void cursors();
