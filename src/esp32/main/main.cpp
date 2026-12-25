@@ -1,3 +1,4 @@
+#include "ag_io.hpp"
 #include "bluetooth.hpp"
 #include "buzzer.hpp"
 #include "instrument_wake.hpp"
@@ -523,6 +524,7 @@ private:
 
 extern "C" void app_main() {
     using namespace openosc::companion;
+    agIoSafeStart();
     Watchdog watchdog;
     if (!watchdog.registered() || nvs_flash_init() != ESP_OK || !ota::validApplication()) {
         ota::selectRecovery();

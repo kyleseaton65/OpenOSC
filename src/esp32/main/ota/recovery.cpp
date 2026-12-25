@@ -1,3 +1,4 @@
+#include "../ag_io.hpp"
 #include "boot.hpp"
 #include "http_origin.hpp"
 #include "local_name.hpp"
@@ -179,6 +180,7 @@ private:
 
 extern "C" void app_main() {
     using namespace openosc::companion;
+    agIoSafeStart();
     Watchdog watchdog;
     if (!watchdog.registered()) esp_restart();
     const bool settingsReady = nvs_flash_init() == ESP_OK;
