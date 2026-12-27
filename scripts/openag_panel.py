@@ -35,7 +35,21 @@ RENAMES = [
 ]
 
 
+# The safety badge: "Not isolated" on USB (PC ground tied to probe ground), "Isolated" over Wi-Fi or BLE.
+BADGE_OLD = (b'className:"flex items-center gap-1.5 rounded border border-amber/40 px-2 py-0.5 text-xs font-medium text-amber",'
+             b'title:Je("USB ground is tied to probe ground. Never measure mains while tethered."),')
+BADGE_NEW = (b'className:"usb"===hi.kind?"flex items-center gap-1.5 rounded border border-amber/40 px-2 py-0.5 text-xs font-medium text-amber"'
+             b':"flex items-center gap-1.5 rounded border border-success/40 px-2 py-0.5 text-xs font-medium text-success",'
+             b'title:"usb"===hi.kind?Je("USB ground is tied to probe ground. Never measure mains while tethered.")'
+             b':"Wireless link: no ground connection to this computer. Still follow the meter\'s own CAT ratings.",')
+BADGE_TEXT = (b'children:Je("Not isolated")', b'children:"usb"===hi.kind?Je("Not isolated"):"Isolated"')
+
+
 def rebrand(html):
+    for old, new in ((BADGE_OLD, BADGE_NEW), BADGE_TEXT):
+        if html.count(old) != 1:
+            raise ValueError("The panel's isolation badge has changed; update openag_panel.py")
+        html = html.replace(old, new)
     for old, new in RENAMES:
         if old not in html:
             print(f"note: {old.decode()!r} not in this panel release; left as is")
