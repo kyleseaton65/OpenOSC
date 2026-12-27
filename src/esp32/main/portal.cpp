@@ -69,7 +69,7 @@ esp_err_t panelPage(httpd_req_t *req, bool download) {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    if (download) httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"openosc-panel.html\"");
+    if (download) httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"openag-remote.html\"");
     return httpd_resp_send(req, panelStart, panelEnd - panelStart);
 }
 }
