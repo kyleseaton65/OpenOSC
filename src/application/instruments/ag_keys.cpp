@@ -201,18 +201,11 @@ void ApplicationController::sendAgIo(uint32_t now) {
         view_.notify(Tooltip::Unavailable, "AG I/O board: Wireless Module is busy", now);
 }
 // AG > Simulation: the generator's output path, and the simulations.
-void ApplicationController::agSimulationKeys(uint32_t keys, uint32_t now) {
+void ApplicationController::agSimulationKeys(uint32_t keys, uint32_t) {
     if (!keys) return;
     using Outcome = ui::PropertyNavigator::Outcome;
     ui::AgSimulationMenu menu(agAmp(), companion::link().agIoState());
     const auto outcome = navigator_.keys(keys, menu);
-    if (menu.amp() != agAmp()) {
-        setAgAmp(menu.amp(), now);
-        view_.notify(Tooltip::Done, menu.amp() ? "Generator output: Amp x2.5 (GEN volts x2.5 at OUT)" : "Generator output: Direct", now);
-        ui::AgSimulationMenu shown(agAmp(), companion::link().agIoState());
-        view_.properties(shown, navigator_);
-        return;
-    }
     if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::Simulation); return; }
     const unsigned row = navigator_.row();
     if (outcome == Outcome::Open && row == ui::AgSimulationMenu::SensorSimulation) { openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu()); return; }

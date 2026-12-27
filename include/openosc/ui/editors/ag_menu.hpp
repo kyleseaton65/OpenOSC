@@ -27,34 +27,24 @@ inline const char *agBoardNotice(companion::Link::AgIoState state, bool amp) {
          : state == S::On ? (amp ? "AG I/O board: Amp x2.5 ON (OUT up to 12 V)" : "AG I/O board: ready")
          : nullptr;
 }
-// AG > Simulation (the generator standing in for a part), and its pages.
+// AG > Simulation (the generator standing in for a part), and its pages. Each simulation picks the AG
+// I/O board's path itself (Direct, or the x2.5 amplifier for the 10 V and 12 V ones) and turning GEN off
+// puts it back to Direct.
 class AgSimulationMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Output, SensorSimulation, Switch12V, Steady12V, Pulses, Gps, Count };
+    enum Row : unsigned { SensorSimulation, Switch12V, Steady12V, Pulses, Gps, Count };
     AgSimulationMenu(bool amp = false, companion::Link::AgIoState state = companion::Link::AgIoState::Off) : amp_(amp), state_(state) {}
     const char *title() const override { return "SIMULATION"; }
     const char *notice() const override { return agBoardNotice(state_, amp_); }
     unsigned count() const override { return Count; }
     PropertyKind kind(unsigned row) const override {
-        return row == Output ? PropertyKind::Choice : row == Switch12V || row == Steady12V ? PropertyKind::Action : PropertyKind::Page;
+        return row == Switch12V || row == Steady12V ? PropertyKind::Action : PropertyKind::Page;
     }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"Generator output", "Sensor simulation", "12 V switch on/off", "12 V steady on", "Speed / pulse signal", "GPS (NMEA) output"};
+        static constexpr const char *names[] = {"Sensor simulation", "12 V switch on/off", "12 V steady on", "Speed / pulse signal", "GPS (NMEA) output"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
-    void value(unsigned row, char *output, size_t capacity) const override {
-        if (capacity) std::snprintf(output, capacity, "%s", row == Output ? (amp_ ? "Amp x2.5" : "Direct") : "");
-    }
-    unsigned options(unsigned row) const override { return row == Output ? 2 : 0; }
-    unsigned option(unsigned row) const override { return row == Output ? unsigned(amp_) : 0; }
-    void optionName(unsigned row, unsigned index, char *output, size_t capacity) const override {
-        if (capacity) std::snprintf(output, capacity, "%s", row != Output ? "" : index ? "Amp x2.5 (to 12 V)" : "Direct (GEN to OUT)");
-    }
-    bool choose(unsigned row, unsigned index) override {
-        if (row != Output || index > 1) return false;
-        amp_ = index; return true;
-    }
-    bool amp() const { return amp_; }
+    void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
 private:
     bool amp_;
     companion::Link::AgIoState state_;

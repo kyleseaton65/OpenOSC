@@ -289,6 +289,8 @@ bool ApplicationController::requestGeneratorOutput(bool on, uint32_t now) {
     startup_.requested(on);
     if (on && !output.enable()) { startup_.refused(); return false; }
     if (!on) output.disable();
+    // AG: the I/O board's amplifier belongs to the simulation that turned it on; GEN off ends it.
+    if (!on && agAmp()) setAgAmp(false, now);
     followGeneratorOutput(now);
     dataRefresh_ = true;
     return on ? output.enabled() : !output.enabled();
