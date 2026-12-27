@@ -35,14 +35,15 @@ RENAMES = [
 ]
 
 
-# The safety badge: "Not isolated" on USB (PC ground tied to probe ground), "Isolated" over Wi-Fi or BLE.
+# The safety badge: "Not isolated" on USB (PC ground tied to probe ground), "Wireless" over Wi-Fi or BLE.
+# The meter can't report a charging cable or a wired AG connector, so a wireless link never claims isolation.
 BADGE_OLD = (b'className:"flex items-center gap-1.5 rounded border border-amber/40 px-2 py-0.5 text-xs font-medium text-amber",'
              b'title:Je("USB ground is tied to probe ground. Never measure mains while tethered."),')
 BADGE_NEW = (b'className:"usb"===hi.kind?"flex items-center gap-1.5 rounded border border-amber/40 px-2 py-0.5 text-xs font-medium text-amber"'
-             b':"flex items-center gap-1.5 rounded border border-success/40 px-2 py-0.5 text-xs font-medium text-success",'
+             b':"flex items-center gap-1.5 rounded border border-accent/40 px-2 py-0.5 text-xs font-medium text-accent",'
              b'title:"usb"===hi.kind?Je("USB ground is tied to probe ground. Never measure mains while tethered.")'
-             b':"Wireless link: no ground connection to this computer. Still follow the meter\'s own CAT ratings.",')
-BADGE_TEXT = (b'children:Je("Not isolated")', b'children:"usb"===hi.kind?Je("Not isolated"):"Isolated"')
+             b':"Wireless link to this computer. The meter is isolated only when its USB cable and the AG connector are unplugged.",')
+BADGE_TEXT = (b'children:Je("Not isolated")', b'children:"usb"===hi.kind?Je("Not isolated"):"Wireless"')
 
 
 def rebrand(html):
