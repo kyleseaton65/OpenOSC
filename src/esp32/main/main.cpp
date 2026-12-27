@@ -33,8 +33,10 @@ constexpr uart_port_t Uart = UART_NUM_1;
 constexpr uint32_t ReconnectGraceMs = 120000;
 constexpr uint32_t DevelopmentAccessMs = 12000;
 constexpr uint32_t WebSwdQuietMs = 1000;
+constexpr uint32_t AgSilenceMs = 10000;
 uint32_t milliseconds() { return esp_timer_get_time() / 1000; }
 [[noreturn]] void sleep() {
+    agIoSafeStart(); // Relay to DIRECT and boost off, held through the sleep.
     gpio_reset_pin(Transmit);
     gpio_set_direction(Transmit, GPIO_MODE_INPUT);
     gpio_reset_pin(Receive);
@@ -129,6 +131,10 @@ public:
             if (count > 0) lastInputAt = now;
             if (portal_.updating()) buzzer_.stop();
             else buzzer_.poll(now);
+            // The instrument polls every half second while linked: silence (it was switched off or
+            // restarted without a Sleep) puts the AG outputs back to their safe state.
+            if (portal_.updating() || (agIo_.active() && now - lastFrame_ > AgSilenceMs)) agIo_.off();
+            else agIo_.poll(now, Network::utc());
             if (initialized) {
                 if (network_.developmentAllowed() && now - developmentStatusAt_ >= DevelopmentAccessMs)
                     network_.clearDevelopmentAccess();
@@ -139,7 +145,7 @@ public:
                 }
                 if (network_.developmentEnabled()) sleepTimer.stayAwake(now);
                 else sleepTimer.poll(now, network_.idle(), network_.apHasClients() || bluetooth_.connected() ||
-                                     portal_.hasClients() || portal_.updating() || files_.active() || bridge_.session() || buzzer_.playing() ||
+                                     portal_.hasClients() || portal_.updating() || files_.active() || bridge_.session() || buzzer_.playing() || agIo_.active() ||
                                      (linked && network_.mode() == Mode::Station && remote_.enabled()));
                 if (!sleepTimer.pending() && reply_.data[0] == uint8_t(Result::Sleeping)) haveReply_ = false;
             }
@@ -485,6 +491,10 @@ private:
         case Command::WifiPower: ok = r.size == 1 && network_.setWifiPower(r.data[0]); break;
         case Command::Buzzer: ok = !portal_.updating() && buzzer_.play(r.data, r.size, now); break;
         case Command::BuzzerHold: ok = !portal_.updating() && buzzer_.hold(r.data, r.size, now); break;
+        case Command::AgIo:
+            ok = !portal_.updating() && agIo_.apply(r.data, r.size, Network::utc());
+            if (ok) { reply_.data[1] = agIo_.flags(); reply_.size = 2; }
+            break;
         case Command::Clock:
             put32(reply_.data + 1, Network::utc()); reply_.size = 5; break;
         case Command::FileExchange: files_.exchange(r, reply_); break;
@@ -507,6 +517,7 @@ private:
     RemoteScpi remote_{bridge_};
     FileMailbox files_;
     Buzzer buzzer_;
+    AgIo agIo_;
     SignalSnapshot signal_;
     Portal portal_{network_, files_, remote_, signal_, trustedScpiHosts_};
     Bluetooth bluetooth_{bridge_};

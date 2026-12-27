@@ -1,5 +1,6 @@
 // AG mode (agricultural build): the MODE cycle's fourth stop, its menus and its scope presets.
 #include "openosc/application/controller.hpp"
+#include "openosc/companion/link.hpp"
 #include "openosc/platform/input.hpp"
 #include "openosc/ui/editors/ag_menu.hpp"
 #include <algorithm>
@@ -63,7 +64,7 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     if (outcome != Outcome::Activate && outcome != Outcome::Open) { view_.properties(menu, navigator_); return; }
     const unsigned row = navigator_.row();
     if (row == Menu::SensorTest) { openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_)); return; }
-    if (row == Menu::Simulation) { openPanel(Panel::AgSimulation, ui::AgSimulationMenu()); return; }
+    if (row == Menu::Simulation) { openAgSimulation(); return; }
     if (row == Menu::Can250k || row == Menu::Can500k) { openAgHookup(row == Menu::Can250k ? AgTest::Can250k : AgTest::Can500k); return; }
     closePanel();
     if (row == Menu::ScopeMenu) scopeKeys(Keypad::Menu, now, false, 0);
@@ -71,16 +72,24 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     if (row == Menu::AnalyzeMenu) openAnalyze(0);
 }
 // The instructions page of a test (its written steps, in place of a menu).
-static ui::AgInstructions instructionsOf(unsigned test, ag::Supply supply, ag::SensorType type) {
-    return test == 0 ? ui::AgInstructions::can(250000) : test == 1 ? ui::AgInstructions::can(500000)
-         : test == 3 ? ui::AgInstructions::sweepSim() : ui::AgInstructions::sensor(supply, type);
+static ui::AgInstructions instructionsOf(unsigned test, ag::Supply supply, ag::SensorType type, bool twelve, unsigned hz) {
+    switch (test) {
+    case 0: return ui::AgInstructions::can(250000);
+    case 1: return ui::AgInstructions::can(500000);
+    case 3: return ui::AgInstructions::sweepSim();
+    case 4: return ui::AgInstructions::sweep10V();
+    case 5: return ui::AgInstructions::switch12V();
+    case 6: return ui::AgInstructions::pulses(twelve, ui::AgPulseHz[hz < ui::AgPulseHzCount ? hz : 0]);
+    case 7: return ui::AgInstructions::gps();
+    default: return ui::AgInstructions::sensor(supply, type);
+    }
 }
 void ApplicationController::openAgHookup(AgTest test) {
     agTest_ = test;
     panel_ = Panel::AgHookup;
     agScroll_ = 0; // From the top.
     if (uiReady_) {
-        const auto page = instructionsOf(unsigned(test), agSupply_, agType_);
+        const auto page = instructionsOf(unsigned(test), agSupply_, agType_, agPulse12_, agPulseHz_);
         agScroll_ = view_.textPage(page.title(), page.body(), agScroll_);
     }
 }
@@ -90,6 +99,10 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
     if (keys & (Keypad::F4 | Keypad::Left)) {
         if (agTest_ == AgTest::Sensor) openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_), ui::AgSensorMenu::Start);
         else if (agTest_ == AgTest::SweepSim) openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu(), ui::AgSensorSimMenu::Sweep5V);
+        else if (agTest_ == AgTest::Sweep10V) openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu(), ui::AgSensorSimMenu::Sweep10V);
+        else if (agTest_ == AgTest::Switch12V) openAgSimulation(ui::AgSimulationMenu::Switch12V);
+        else if (agTest_ == AgTest::Pulses) openPanel(Panel::AgPulse, ui::AgPulseMenu(agPulse12_, agPulseHz_), ui::AgPulseMenu::Start);
+        else if (agTest_ == AgTest::Gps) openAgGps(ui::AgGpsMenu::Hookup);
         else openAgMenu(agTest_ == AgTest::Can250k ? ui::AgMenu::Can250k : ui::AgMenu::Can500k);
         return;
     }
@@ -97,12 +110,16 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
         if (keys & Keypad::Up) { if (agScroll_) --agScroll_; }
         else if (keys & Keypad::Down) ++agScroll_;
         else return;
-        const auto page = instructionsOf(unsigned(agTest_), agSupply_, agType_);
+        const auto page = instructionsOf(unsigned(agTest_), agSupply_, agType_, agPulse12_, agPulseHz_);
         agScroll_ = view_.textPage(page.title(), page.body(), agScroll_);
         return;
     }
+    if (agTest_ == AgTest::Gps) { openAgGps(ui::AgGpsMenu::Hookup); return; } // A page to read only.
     closePanel();
-    if (agTest_ == AgTest::SweepSim) { startSweepSim(now); return; }
+    if (agTest_ == AgTest::SweepSim) { startAgWave(AgWave::Sweep5V, now); return; }
+    if (agTest_ == AgTest::Sweep10V) { startAgWave(AgWave::Sweep10V, now); return; }
+    if (agTest_ == AgTest::Switch12V) { startAgWave(AgWave::Switch12V, now); return; }
+    if (agTest_ == AgTest::Pulses) { startAgWave(AgWave::Pulses, now); return; }
     if (agTest_ == AgTest::Sensor) applyAgSetup(ag::sensorSetup(agSupply_, agType_, data_.scopeRequest(), prefs_.scope.decoder), now);
     else applyAgSetup(ag::canSetup(agTest_ == AgTest::Can250k ? 250000 : 500000, data_.scopeRequest(), prefs_.scope.decoder), now);
 }
@@ -164,17 +181,41 @@ bool ApplicationController::applyAgSetup(const ag::PresetSetup &preset, uint32_t
     view_.notify(Tooltip::Done, setup.hint, now);
     return true;
 }
-// AG > Simulation > Sensor simulation > 5V sensor sweep (its hookup screen, then startSweepSim).
-void ApplicationController::agSimulationKeys(uint32_t keys, uint32_t) {
+void ApplicationController::openAgSimulation(unsigned row) {
+    openPanel(Panel::AgSimulation, ui::AgSimulationMenu(agAmp(), companion::link().agIoState()), row);
+}
+void ApplicationController::openAgGps(unsigned row) {
+    const bool on = agIo_.flags & companion::AgNmea;
+    openPanel(Panel::AgGps, ui::AgGpsMenu(on, agIo_.baud, agIo_.rate, agGpsSpeed_, agGpsHeading_, companion::link().agIoState()), row);
+}
+// The AG I/O board's outputs to the Wireless Module, waking it first when it is off.
+void ApplicationController::sendAgIo(uint32_t now) {
+    auto &link = companion::link();
+    agIo_.speedDeciKmh = ui::AgGpsSpeedDeciKmh[agGpsSpeed_ < ui::AgGpsSpeedCount ? agGpsSpeed_ : 0];
+    agIo_.headingDeci = uint16_t((agGpsHeading_ % ui::AgGpsHeadingCount) * 450);
+    link.agIo(agIo_);
+    if (agIo_.flags && !link.active() && !link.start())
+        view_.notify(Tooltip::Unavailable, "AG I/O board: Wireless Module is busy", now);
+}
+// AG > Simulation: the generator's output path, and the simulations.
+void ApplicationController::agSimulationKeys(uint32_t keys, uint32_t now) {
     if (!keys) return;
     using Outcome = ui::PropertyNavigator::Outcome;
-    ui::AgSimulationMenu menu;
+    ui::AgSimulationMenu menu(agAmp(), companion::link().agIoState());
     const auto outcome = navigator_.keys(keys, menu);
-    if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::Simulation); return; }
-    if (outcome == Outcome::Open && navigator_.row() == ui::AgSimulationMenu::SensorSimulation) {
-        openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu());
+    if (menu.amp() != agAmp()) {
+        setAgAmp(menu.amp(), now);
+        view_.notify(Tooltip::Done, menu.amp() ? "Generator output: Amp x2.5 (GEN volts x2.5 at OUT)" : "Generator output: Direct", now);
+        ui::AgSimulationMenu shown(agAmp(), companion::link().agIoState());
+        view_.properties(shown, navigator_);
         return;
     }
+    if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::Simulation); return; }
+    const unsigned row = navigator_.row();
+    if (outcome == Outcome::Open && row == ui::AgSimulationMenu::SensorSimulation) { openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu()); return; }
+    if (outcome == Outcome::Open && row == ui::AgSimulationMenu::Pulses) { openPanel(Panel::AgPulse, ui::AgPulseMenu(agPulse12_, agPulseHz_)); return; }
+    if (outcome == Outcome::Open && row == ui::AgSimulationMenu::Gps) { openAgGps(); return; }
+    if (outcome == Outcome::Activate && row == ui::AgSimulationMenu::Switch12V) { openAgHookup(AgTest::Switch12V); return; }
     view_.properties(menu, navigator_);
 }
 void ApplicationController::agSensorSimKeys(uint32_t keys, uint32_t now) {
@@ -182,22 +223,82 @@ void ApplicationController::agSensorSimKeys(uint32_t keys, uint32_t now) {
     using Outcome = ui::PropertyNavigator::Outcome;
     ui::AgSensorSimMenu menu;
     const auto outcome = navigator_.keys(keys, menu);
-    if (outcome == Outcome::Back) { openPanel(Panel::AgSimulation, ui::AgSimulationMenu(), ui::AgSimulationMenu::SensorSimulation); return; }
+    if (outcome == Outcome::Back) { openAgSimulation(ui::AgSimulationMenu::SensorSimulation); return; }
     if (outcome == Outcome::Activate && navigator_.row() == ui::AgSensorSimMenu::Sweep5V) { openAgHookup(AgTest::SweepSim); return; }
+    if (outcome == Outcome::Activate && navigator_.row() == ui::AgSensorSimMenu::Sweep10V) { openAgHookup(AgTest::Sweep10V); return; }
     if (outcome == Outcome::Activate && navigator_.row() == ui::AgSensorSimMenu::CalibrationSteps) { // Bench only: GEN into CH1.
         closePanel();
-        startSweepSim(now, true);
+        startAgWave(AgWave::CalibrationSteps, now);
         return;
     }
     view_.properties(menu, navigator_);
 }
+void ApplicationController::agPulseKeys(uint32_t keys, uint32_t) {
+    if (!keys) return;
+    using Outcome = ui::PropertyNavigator::Outcome;
+    ui::AgPulseMenu menu(agPulse12_, agPulseHz_);
+    const auto outcome = navigator_.keys(keys, menu);
+    agPulse12_ = menu.twelve(); agPulseHz_ = uint8_t(menu.hz());
+    if (outcome == Outcome::Back) { openAgSimulation(ui::AgSimulationMenu::Pulses); return; }
+    if (outcome == Outcome::Activate && navigator_.row() == ui::AgPulseMenu::Start) { openAgHookup(AgTest::Pulses); return; }
+    view_.properties(menu, navigator_);
+}
+void ApplicationController::agGpsKeys(uint32_t keys, uint32_t now) {
+    if (!keys) return;
+    using Outcome = ui::PropertyNavigator::Outcome;
+    const bool wasOn = agIo_.flags & companion::AgNmea;
+    ui::AgGpsMenu menu(wasOn, agIo_.baud, agIo_.rate, agGpsSpeed_, agGpsHeading_, companion::link().agIoState());
+    const auto outcome = navigator_.keys(keys, menu);
+    const bool changed = menu.on() != wasOn || menu.baud() != agIo_.baud || menu.rate() != agIo_.rate ||
+                         menu.speed() != agGpsSpeed_ || menu.heading() != agGpsHeading_;
+    if (changed) {
+        agIo_.flags = uint8_t(menu.on() ? (agIo_.flags | companion::AgNmea) : (agIo_.flags & ~companion::AgNmea));
+        agIo_.baud = uint8_t(menu.baud()); agIo_.rate = uint8_t(menu.rate());
+        agGpsSpeed_ = uint8_t(menu.speed()); agGpsHeading_ = uint8_t(menu.heading());
+        sendAgIo(now);
+        if (menu.on() != wasOn) view_.notify(Tooltip::Done, menu.on() ? "GPS output ON (RS-232)" : "GPS output off", now);
+    }
+    if (outcome == Outcome::Back) { openAgSimulation(ui::AgSimulationMenu::Gps); return; }
+    if (outcome == Outcome::Activate && navigator_.row() == ui::AgGpsMenu::Hookup) { openAgHookup(AgTest::Gps); return; }
+    ui::AgGpsMenu shown(agIo_.flags & companion::AgNmea, agIo_.baud, agIo_.rate, agGpsSpeed_, agGpsHeading_, companion::link().agIoState());
+    view_.properties(shown, navigator_);
+}
+
+namespace {
+// The module's byte for a voltage at GEN, and its code (round(code * 255 / 4095) is that byte).
+uint16_t codeForMillivolts(double mv) {
+    double byte = ag::SweepSim::byteFor(mv);
+    byte = byte < 0 ? 0 : byte > 255 ? 255 : byte;
+    return uint16_t(byte * 4095.0 / 255 + .5);
+}
+constexpr unsigned SquarePoints = 20; // The ZT706S module's fewest: half low, half high.
+}
 // The simulator plays on GEN: AG is left for the generator screen (MODE then goes on to AG again).
-// The table goes in through the same stage as an AWG file, the output off while it is staged.
-bool ApplicationController::startSweepSim(uint32_t now, bool calibration) {
+bool ApplicationController::startAgWave(AgWave wave, uint32_t now) {
     using Stage = generator::ArbitraryBanks::Stage;
     using Sim = ag::SweepSim;
     using Steps = ag::CalibrationSteps;
-    const unsigned points = calibration ? Steps::Points : Sim::Points;
+    const bool amp = wave == AgWave::Sweep10V || wave == AgWave::Switch12V || (wave == AgWave::Pulses && agPulse12_);
+    const unsigned hz = ui::AgPulseHz[agPulseHz_ < ui::AgPulseHzCount ? agPulseHz_ : 0];
+    unsigned points = Sim::Points;
+    uint32_t rate = Sim::SamplesPerSecond;
+    if (wave == AgWave::CalibrationSteps) { points = Steps::Points; rate = Steps::SamplesPerSecond; }
+    if (wave == AgWave::Switch12V) { points = SquarePoints; rate = SquarePoints / 2; } // 1 s on, 1 s off.
+    if (wave == AgWave::Pulses) { points = SquarePoints; rate = SquarePoints * hz; }
+    // The high level at GEN: 12 V out of the amplifier, or the module's top (about 5.1 V) direct.
+    const uint16_t high = amp ? codeForMillivolts(12000 / companion::AgAmpGain) : 4095;
+    auto code = [&](unsigned i) -> uint16_t {
+        switch (wave) {
+        case AgWave::Sweep5V: return Sim::code(i);
+        case AgWave::CalibrationSteps: return Steps::code(i);
+        case AgWave::Sweep10V: {
+            const unsigned half = Sim::Points / 2;
+            const double t = i <= half ? double(i) / half : double(Sim::Points - 1 - i) / (Sim::Points - 1 - half);
+            return codeForMillivolts(t * 10000 / companion::AgAmpGain);
+        }
+        default: return i < SquarePoints / 2 ? 0 : high;
+        }
+    };
     if (data_.zeroBusy() || bodeOwns()) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgGeneratorInUse), now); return false; }
     if (selectStop(MeasurementMode::Generator, false, now) != ModeChange::Selected) {
         view_.notify(Tooltip::Critical, tr(TextId::MsgCannotSwitchMeasurementHardware), now);
@@ -205,28 +306,40 @@ bool ApplicationController::startSweepSim(uint32_t now, bool calibration) {
     }
     auto &output = data_.generator();
     requestGeneratorOutput(false, now);
+    setAgAmp(amp, now); // The board's path first, while GEN is off.
     const void *owner = &agSaved_;
     if (output.beginArbitrary(owner) != Stage::Ready) {
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgAwgMemoryInUseOverUsb), now);
         return false;
     }
     for (unsigned i = 0; i < points; ++i)
-        if (!output.putArbitrary(owner, i, calibration ? Steps::code(i) : Sim::code(i))) { output.abortArbitrary(owner); return false; }
+        if (!output.putArbitrary(owner, i, code(i))) { output.abortArbitrary(owner); return false; }
     if (!commitArbitrary(owner, points, generator::ArbitrarySource::File, now)) {
         output.abortArbitrary(owner);
         view_.notify(Tooltip::Critical, tr(TextId::MsgNotLoadedWaveformMemoryOrRateUnavailable), now);
         return false;
     }
-    std::snprintf(awgFile_, sizeof awgFile_, "%s", calibration ? "AG GEN STEPS" : "AG 5V SWEEP");
+    static constexpr const char *names[] = {"AG 5V SWEEP", "AG 0-10V SWEEP", "AG GEN STEPS", "AG 12V SWITCH", "AG PULSES"};
+    std::snprintf(awgFile_, sizeof awgFile_, "%s", names[unsigned(wave)]);
     awgRevision_ = output.snapshot().arbitraryRevision;
     auto settings = output.settings();
     settings.shape = generator::Shape::Arbitrary;
     settings.amplitudeMillivolts = 2000; // As calibrated (GEN calibration steps at Amplitude 2.0 V).
-    settings.arbitrarySamplesPerSecond = calibration ? Steps::SamplesPerSecond : Sim::SamplesPerSecond;
-    if (!applyGenerator(settings, now)) { view_.notify(Tooltip::Critical, "Sensor sweep: generator refused the rate", now); return false; }
-    if (!requestGeneratorOutput(true, now)) { view_.notify(Tooltip::Critical, "Sensor sweep: output did not turn on", now); return false; }
+    settings.arbitrarySamplesPerSecond = rate;
+    if (!applyGenerator(settings, now)) { view_.notify(Tooltip::Critical, "AG simulation: generator refused the rate", now); return false; }
+    if (!requestGeneratorOutput(true, now)) { view_.notify(Tooltip::Critical, "AG simulation: output did not turn on", now); return false; }
     if (uiReady_) view_.measurement(state_);
-    view_.notify(Tooltip::Done, calibration ? "GEN steps ON: bytes 0,51,102,153,204,255, 2 s each" : "5V sensor sweep ON: F4 turns the output off", now);
+    char message[80];
+    switch (wave) {
+    case AgWave::Sweep5V: std::snprintf(message, sizeof message, "5V sensor sweep ON: F4 turns the output off"); break;
+    case AgWave::Sweep10V: std::snprintf(message, sizeof message, "0-10V sweep ON (Amp x2.5): F4 turns the output off"); break;
+    case AgWave::CalibrationSteps: std::snprintf(message, sizeof message, "GEN steps ON: bytes 0,51,102,153,204,255, 2 s each"); break;
+    case AgWave::Switch12V: std::snprintf(message, sizeof message, "12V switch ON (Amp x2.5): F4 turns the output off"); break;
+    case AgWave::Pulses: std::snprintf(message, sizeof message, "%s pulses at %u Hz ON: F4 turns the output off", amp ? "12V" : "5V", hz); break;
+    }
+    view_.notify(Tooltip::Done, message, now);
+    if (amp && companion::link().agIoState() == companion::Link::AgIoState::Refused)
+        view_.notify(Tooltip::Critical, "AG I/O board not found: OUT stays at GEN level", now);
     return true;
 }
 } // namespace openosc

@@ -17,7 +17,7 @@ inline constexpr char Head[] = R"html(<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f151b">
-<title>OpenOSC · Wireless Module</title>
+<title>OpenAG Meter · Wireless Module</title>
 <style>
 :root{color-scheme:dark;--bg:#0f151b;--panel:#161e26;--line:#273440;--field:#0f151b;--edge:#3b4c5b;--ink:#e6edf3;
 --muted:#9fb0bf;--accent:#4fd1c5;--accent-ink:#04211e;--danger:#ff8f86}
@@ -98,9 +98,9 @@ progress{width:100%;height:.5rem;accent-color:var(--accent)}
 <body>
 <div class="frame">
 <header class="top">
-<div class="brand"><a href="/">OpenOSC</a><h1>Wireless Module</h1></div>
+<div class="brand"><a href="/">OpenAG Meter</a><h1>Wireless Module</h1></div>
 )html";
-inline constexpr char HeadEnd[] = R"html(<a class="github" href="https://github.com/bve/OpenOSC" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+inline constexpr char HeadEnd[] = R"html(<a class="github" href="https://github.com/kyleseaton65/OpenOSC" target="_blank" rel="noopener noreferrer" title="Based on OpenOSC (GPL-3.0)">Source ↗</a>
 </header>
 )html";
 inline constexpr char NavigationScript[] = R"html(

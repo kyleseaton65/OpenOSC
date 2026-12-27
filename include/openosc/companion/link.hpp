@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/companion/agio.hpp"
 #include "openosc/companion/buzzer.hpp"
 #include "openosc/companion/capture_window.hpp"
 #include "openosc/companion/link_recovery.hpp"
@@ -34,6 +35,17 @@ public:
     // Automatic tones use replace = false to wait for any current melody.
     bool playBuzzer(const BuzzerNote *notes, size_t count, bool replace = true);
     bool holdBuzzer(const BuzzerNote *note);
+    // OpenAG AG I/O board: the outputs wanted, sent when they change and again after every restart of
+    // the link (a module that slept or restarted has them off).
+    enum class AgIoState : uint8_t { Off, Sending, On, Refused };
+    void agIo(const AgIoRequest &wanted) {
+        if (wanted == agWanted_ && agState_ != AgIoState::Refused) return;
+        agWanted_ = wanted; agDirty_ = true;
+        agState_ = wanted.flags ? AgIoState::Sending : AgIoState::Off;
+        ++revision_;
+    }
+    const AgIoRequest &agIoWanted() const { return agWanted_; }
+    AgIoState agIoState() const { return agState_; }
     void activity() { touched_ = true; }
     void poll(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engine &engine);
     bool deferCapture(uint32_t now);
@@ -138,6 +150,9 @@ private:
     bool peerMayBeFast_ = false;
     bool loadingNetworks_ = false, queuedCommand_ = false, reject_ = false, touched_ = false;
     bool autoClockPending_ = false;
+    AgIoRequest agWanted_{};
+    AgIoState agState_ = AgIoState::Off;
+    bool agDirty_ = false;
     bool buzzerAwaitingStatus_ = false;
 };
 Link &link();

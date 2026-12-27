@@ -10,9 +10,11 @@ namespace openosc::ui {
 void SettingsView::information(const SettingsMenu &menu, const DeviceInfo &info) {
     breadcrumb(menu);
     if (menu.page() == SettingsPage::About) {
-        text("OpenOSC " OPENOSC_VERSION, 12, 54, 280, 14);
+        text("OpenAG Meter " OPENOSC_VERSION, 12, 54, 280, 14);
         text(board::Current::AboutText, 12, 82, 280, 14);
         text("LVGL 9.6.0", 12, 110);
+        text("Based on OpenOSC (GPL-3.0)", 12, 138, 280, 14);
+        text("Source: github.com/kyleseaton65/OpenOSC", 12, 162, 280, 14);
         return;
     }
     char value[96];

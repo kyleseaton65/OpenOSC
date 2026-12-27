@@ -6,7 +6,7 @@ namespace openosc::companion {
 bool networkName(char (&name)[ApNameBytes + 1]) {
     uint8_t mac[6]{};
     if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) return false;
-    std::snprintf(name, sizeof name, "OpenOSC-%02X%02X%02X", mac[3], mac[4], mac[5]);
+    std::snprintf(name, sizeof name, "OpenAG-%02X%02X%02X", mac[3], mac[4], mac[5]);
     return true;
 }
 bool validApPassword(const char *password) {

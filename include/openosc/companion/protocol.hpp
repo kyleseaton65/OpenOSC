@@ -9,14 +9,15 @@ inline constexpr unsigned Baud = 500000;
 inline constexpr unsigned StopBits = 2, CharacterBits = 1 + 8 + StopBits;
 inline constexpr unsigned Payload = 112, Stream = Payload - 3, Networks = 8;
 inline constexpr unsigned SsidBytes = 32, PasswordBytes = 63;
-inline constexpr unsigned ApNameBytes = sizeof("OpenOSC-XXXXXX") - 1;
+inline constexpr unsigned ApNameBytes = sizeof("OpenOSC-XXXXXX") - 1; // The longest name (OpenAG-XXXXXX fits).
 inline constexpr char DefaultApPassword[] = "12345678";
 inline constexpr unsigned LegacyApPasswordBytes = 12, LegacyApPasswordOffset = 13;
 inline constexpr unsigned NetworkNameOffset = LegacyApPasswordOffset + LegacyApPasswordBytes;
 inline constexpr uint8_t Version = 0xC2;
 enum class Command : uint8_t {
     Hello = 1, Sleep, Status, Mode, Scan, Network, Join, Bluetooth, Tcp, Idle, Clock, Exchange, PrepareSwd, EnterSwd,
-    FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream, Buzzer, BuzzerHold
+    FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream, Buzzer, BuzzerHold,
+    AgIo // OpenAG AG I/O board (agio.hpp).
 };
 // Link: request {LinkVersion, speed index}, reply {result, LinkVersion, speed index}, at the speed the
 // link runs at. A module that does not know it, or the index, answers Failed (the instrument then asks

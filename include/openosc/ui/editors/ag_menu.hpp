@@ -1,6 +1,7 @@
 #pragma once
 #include "openosc/ui/editors/property_list.hpp"
 #include "openosc/ag/presets.hpp"
+#include "openosc/companion/link.hpp"
 #include <cstdio>
 
 namespace openosc::ui {
@@ -18,28 +19,154 @@ public:
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
 };
-// AG > Simulation (the generator standing in for a part), and its pages: a list of fixed rows.
+// The AG I/O board's state for a menu's notice line.
+inline const char *agBoardNotice(companion::Link::AgIoState state, bool amp) {
+    using S = companion::Link::AgIoState;
+    return state == S::Refused ? "AG I/O board not found (Settings > Wireless Module)"
+         : state == S::Sending ? "AG I/O board: waking..."
+         : state == S::On ? (amp ? "AG I/O board: Amp x2.5 ON (OUT up to 12 V)" : "AG I/O board: ready")
+         : nullptr;
+}
+// AG > Simulation (the generator standing in for a part), and its pages.
 class AgSimulationMenu final : public PropertyList {
 public:
-    enum Row : unsigned { SensorSimulation, Count };
+    enum Row : unsigned { Output, SensorSimulation, Switch12V, Pulses, Gps, Count };
+    AgSimulationMenu(bool amp = false, companion::Link::AgIoState state = companion::Link::AgIoState::Off) : amp_(amp), state_(state) {}
     const char *title() const override { return "SIMULATION"; }
+    const char *notice() const override { return agBoardNotice(state_, amp_); }
     unsigned count() const override { return Count; }
-    PropertyKind kind(unsigned) const override { return PropertyKind::Page; }
-    void name(unsigned row, char *output, size_t capacity) const override {
-        if (capacity) std::snprintf(output, capacity, "%s", row == SensorSimulation ? "Sensor simulation" : "");
+    PropertyKind kind(unsigned row) const override {
+        return row == Output ? PropertyKind::Choice : row == Switch12V ? PropertyKind::Action : PropertyKind::Page;
     }
-    void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
+    void name(unsigned row, char *output, size_t capacity) const override {
+        static constexpr const char *names[] = {"Generator output", "Sensor simulation", "12 V switch on/off", "Speed / pulse signal", "GPS (NMEA) output"};
+        if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
+    }
+    void value(unsigned row, char *output, size_t capacity) const override {
+        if (capacity) std::snprintf(output, capacity, "%s", row == Output ? (amp_ ? "Amp x2.5" : "Direct") : "");
+    }
+    unsigned options(unsigned row) const override { return row == Output ? 2 : 0; }
+    unsigned option(unsigned row) const override { return row == Output ? unsigned(amp_) : 0; }
+    void optionName(unsigned row, unsigned index, char *output, size_t capacity) const override {
+        if (capacity) std::snprintf(output, capacity, "%s", row != Output ? "" : index ? "Amp x2.5 (to 12 V)" : "Direct (GEN to OUT)");
+    }
+    bool choose(unsigned row, unsigned index) override {
+        if (row != Output || index > 1) return false;
+        amp_ = index; return true;
+    }
+    bool amp() const { return amp_; }
+private:
+    bool amp_;
+    companion::Link::AgIoState state_;
 };
 class AgSensorSimMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Sweep5V, CalibrationSteps, Count };
+    enum Row : unsigned { Sweep5V, Sweep10V, CalibrationSteps, Count };
     const char *title() const override { return "SENSOR SIMULATION"; }
     unsigned count() const override { return Count; }
     PropertyKind kind(unsigned) const override { return PropertyKind::Action; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        if (capacity) std::snprintf(output, capacity, "%s", row == Sweep5V ? "5V sensor sweep" : row == CalibrationSteps ? "GEN calibration steps" : "");
+        static constexpr const char *names[] = {"5V sensor sweep", "0-10V sensor sweep (Amp)", "GEN calibration steps"};
+        if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
+};
+// AG > Simulation > Speed / pulse signal: a square wave of 5 V (Direct) or 12 V (Amp) for a speed,
+// RPM or flow sensor input.
+inline constexpr uint16_t AgPulseHz[] = {5, 10, 20, 50, 100, 200, 500, 1000, 2000};
+inline constexpr unsigned AgPulseHzCount = sizeof AgPulseHz / sizeof *AgPulseHz;
+class AgPulseMenu final : public PropertyList {
+public:
+    enum Row : unsigned { Level, Frequency, Start, Count };
+    AgPulseMenu(bool twelve, unsigned hz) : twelve_(twelve), hz_(hz < AgPulseHzCount ? hz : 0) {}
+    const char *title() const override { return "SPEED / PULSE SIGNAL"; }
+    unsigned count() const override { return Count; }
+    PropertyKind kind(unsigned row) const override { return row == Start ? PropertyKind::Action : PropertyKind::Choice; }
+    void name(unsigned row, char *output, size_t capacity) const override {
+        static constexpr const char *names[] = {"Level", "Frequency", "Start output"};
+        if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
+    }
+    void value(unsigned row, char *output, size_t capacity) const override {
+        if (!capacity) return;
+        if (row == Level) std::snprintf(output, capacity, "%s", twelve_ ? "12 V (Amp)" : "5 V");
+        else if (row == Frequency) std::snprintf(output, capacity, "%u Hz", unsigned(AgPulseHz[hz_]));
+        else output[0] = 0;
+    }
+    unsigned options(unsigned row) const override { return row == Level ? 2 : row == Frequency ? AgPulseHzCount : 0; }
+    unsigned option(unsigned row) const override { return row == Level ? unsigned(twelve_) : row == Frequency ? hz_ : 0; }
+    void optionName(unsigned row, unsigned index, char *output, size_t capacity) const override {
+        if (!capacity) return;
+        if (row == Level) std::snprintf(output, capacity, "%s", index ? "12 V (Amp)" : "5 V");
+        else if (row == Frequency && index < AgPulseHzCount) std::snprintf(output, capacity, "%u Hz", unsigned(AgPulseHz[index]));
+        else output[0] = 0;
+    }
+    bool choose(unsigned row, unsigned index) override {
+        if (row == Level && index < 2) { twelve_ = index; return true; }
+        if (row == Frequency && index < AgPulseHzCount) { hz_ = index; return true; }
+        return false;
+    }
+    bool twelve() const { return twelve_; }
+    unsigned hz() const { return hz_; }
+private:
+    bool twelve_;
+    unsigned hz_;
+};
+// AG > Simulation > GPS (NMEA) output: GGA, RMC and VTG out of the AG connector's RS-232 pins, for a
+// display or rate controller that takes GPS speed. Every choice applies at once.
+inline constexpr uint16_t AgGpsSpeedDeciKmh[] = {0, 20, 40, 60, 80, 100, 120, 150, 200, 250, 300, 400};
+inline constexpr unsigned AgGpsSpeedCount = sizeof AgGpsSpeedDeciKmh / sizeof *AgGpsSpeedDeciKmh;
+inline constexpr const char *AgGpsHeadings[] = {"N (0)", "NE (45)", "E (90)", "SE (135)", "S (180)", "SW (225)", "W (270)", "NW (315)"};
+inline constexpr unsigned AgGpsHeadingCount = 8;
+class AgGpsMenu final : public PropertyList {
+public:
+    enum Row : unsigned { Output, Baud, Rate, Speed, Heading, Hookup, Count };
+    AgGpsMenu(bool on, unsigned baud, unsigned rate, unsigned speed, unsigned heading, companion::Link::AgIoState state)
+        : on_(on), baud_(baud), rate_(rate), speed_(speed), heading_(heading), state_(state) {}
+    const char *title() const override { return "GPS (NMEA) OUTPUT"; }
+    const char *notice() const override {
+        return state_ == companion::Link::AgIoState::Refused || state_ == companion::Link::AgIoState::Sending ? agBoardNotice(state_, false)
+             : on_ && state_ == companion::Link::AgIoState::On ? "Sending GGA, RMC, VTG on RS-232" : nullptr;
+    }
+    unsigned count() const override { return Count; }
+    PropertyKind kind(unsigned row) const override { return row == Hookup ? PropertyKind::Action : PropertyKind::Choice; }
+    void name(unsigned row, char *output, size_t capacity) const override {
+        static constexpr const char *names[] = {"Output", "Baud rate", "Update rate", "Speed", "Heading", "Hookup instructions"};
+        if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
+    }
+    void value(unsigned row, char *output, size_t capacity) const override { optionName(row, option(row), output, capacity); }
+    unsigned options(unsigned row) const override {
+        return row == Output ? 2 : row == Baud ? companion::AgNmeaBaudCount : row == Rate ? companion::AgNmeaRateCount
+             : row == Speed ? AgGpsSpeedCount : row == Heading ? AgGpsHeadingCount : 0;
+    }
+    unsigned option(unsigned row) const override {
+        return row == Output ? unsigned(on_) : row == Baud ? baud_ : row == Rate ? rate_ : row == Speed ? speed_ : row == Heading ? heading_ : 0;
+    }
+    void optionName(unsigned row, unsigned i, char *output, size_t capacity) const override {
+        if (!capacity) return;
+        output[0] = 0;
+        if (row == Output) std::snprintf(output, capacity, "%s", i ? "On" : "Off");
+        else if (row == Baud && i < companion::AgNmeaBaudCount) std::snprintf(output, capacity, "%lu", (unsigned long)companion::AgNmeaBauds[i]);
+        else if (row == Rate && i < companion::AgNmeaRateCount) std::snprintf(output, capacity, "%u Hz", unsigned(companion::AgNmeaRates[i]));
+        else if (row == Speed && i < AgGpsSpeedCount) {
+            const unsigned d = AgGpsSpeedDeciKmh[i], mph = (d * 6214u + 50000u) / 100000u; // Tenths of mph.
+            std::snprintf(output, capacity, "%u km/h (%u.%u mph)", d / 10, mph / 10, mph % 10);
+        } else if (row == Heading && i < AgGpsHeadingCount) std::snprintf(output, capacity, "%s", AgGpsHeadings[i]);
+    }
+    bool choose(unsigned row, unsigned i) override {
+        if (i >= options(row)) return false;
+        if (row == Output) on_ = i; else if (row == Baud) baud_ = i; else if (row == Rate) rate_ = i;
+        else if (row == Speed) speed_ = i; else if (row == Heading) heading_ = i; else return false;
+        return true;
+    }
+    bool on() const { return on_; }
+    unsigned baud() const { return baud_; }
+    unsigned rate() const { return rate_; }
+    unsigned speed() const { return speed_; }
+    unsigned heading() const { return heading_; }
+private:
+    bool on_;
+    unsigned baud_, rate_, speed_, heading_;
+    companion::Link::AgIoState state_;
 };
 // AG > Sensor test: the supply and the sensor type, then Start.
 class AgSensorMenu final : public PropertyList {
@@ -124,12 +251,57 @@ public:
                   "Press MENU to start the output, or F4 to go back.");
         return page;
     }
+    // The x2.5 amplifier sweeping 0 to 10 V for a 0-10 V sensor or valve input.
+    static AgInstructions sweep10V() {
+        AgInstructions page("SIMULATE: 0-10V SENSOR SWEEP");
+        page.text("Unplug the sensor's connector. Connect AG connector pin 1 (OUT) to the ECU's signal pin, and pin 2 "
+                  "(GND) to the sensor ground pin.\n\n"
+                  "Never connect OUT to a supply or reference wire.\n\n"
+                  "The AG board's amplifier switches on, and the output sweeps from 0 V to 10 V over about 10 seconds, "
+                  "then repeats. Press F4 to turn the output off.\n\n"
+                  "Press MENU to start the output, or F4 to go back.");
+        return page;
+    }
+    static AgInstructions switch12V() {
+        AgInstructions page("SIMULATE: 12V SWITCH");
+        page.text("Disconnect the switch. Connect AG connector pin 1 (OUT) to the ECU's switch input wire, and pin 2 "
+                  "(GND) to chassis ground.\n\n"
+                  "The AG board's amplifier switches on, and the output toggles between 0 V and 12 V, one second on "
+                  "and one second off. The ECU or display should show the switch turning on and off.\n\n"
+                  "Use this only on inputs that expect a 12 V signal. Press F4 to turn the output off.\n\n"
+                  "Press MENU to start the output, or F4 to go back.");
+        return page;
+    }
+    static AgInstructions pulses(bool twelve, unsigned hz) {
+        AgInstructions page("SIMULATE: SPEED / PULSE SIGNAL");
+        std::snprintf(page.body_, sizeof page.body_,
+                      "Unplug the speed, RPM or flow sensor. Connect AG connector pin 1 (OUT) to the ECU's sensor signal "
+                      "pin, and pin 2 (GND) to the sensor ground pin.\n\n"
+                      "Never connect OUT to the sensor's supply wire.\n\n"
+                      "The output is a %s square wave at %u Hz%s. The display should show a steady speed or RPM, and "
+                      "it should change when you pick another frequency. Press F4 to turn the output off.\n\n"
+                      "Press MENU to start the output, or F4 to go back.",
+                      twelve ? "0 to 12 V" : "0 to 5 V", hz, twelve ? " (the AG board's amplifier switches on)" : "");
+        return page;
+    }
+    static AgInstructions gps() {
+        AgInstructions page("GPS (NMEA) OUTPUT HOOKUP");
+        page.text("The AG connector sends RS-232 GPS sentences (GGA, RMC and VTG) for a display, rate controller or "
+                  "monitor that takes a GPS speed or position.\n\n"
+                  "Connect pin 3 (TX232) to the display's RS-232 receive line (DB9 pin 2). Connect pin 2 (GND) to its "
+                  "signal ground (DB9 pin 5). Pin 4 (RX232) goes to the display's transmit line (DB9 pin 3) if it has "
+                  "one.\n\n"
+                  "Match the baud rate to the display's GPS port setting, usually 4800, 19200 or 38400. The position "
+                  "starts at 45 N 93 W and moves at the speed and heading you choose.\n\n"
+                  "Press F4 to go back.");
+        return page;
+    }
     const char *title() const { return title_; }
     const char *body() const { return body_; }
 private:
     explicit AgInstructions(const char *title) : title_(title) {}
     void text(const char *body) { std::snprintf(body_, sizeof body_, "%s", body); }
     const char *title_;
-    char body_[640] = {};
+    char body_[960] = {};
 };
 } // namespace openosc::ui

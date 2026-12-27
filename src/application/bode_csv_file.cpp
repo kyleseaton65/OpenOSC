@@ -44,9 +44,9 @@ constexpr Item metadataItem(unsigned n) {
     return Item(MetaReference + n - DriveLines);
 }
 #ifdef OPENOSC_VERSION
-constexpr const char *FirmwareName = "OpenOSC " OPENOSC_VERSION;
+constexpr const char *FirmwareName = "OpenAG Meter " OPENOSC_VERSION;
 #else
-constexpr const char *FirmwareName = "OpenOSC";
+constexpr const char *FirmwareName = "OpenAG Meter";
 #endif
 } // namespace
 BodeCsvFile &bodeCsvFile() {

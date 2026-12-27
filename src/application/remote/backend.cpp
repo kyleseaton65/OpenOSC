@@ -618,7 +618,7 @@ int16_t InstrumentBackend::configureDecode(const decoding::Settings &settings) {
 uint32_t InstrumentBackend::decodeExport(int16_t &error) {
     auto &csv = decoding::workspaceExport();
     const uint32_t ticket = application_.prefs_.scope.decoder.enabled
-        ? csv.begin(decoding::CsvExport::Owner::Usb, application_.decoder_.results(), application_.decoder_.settings(), "OpenOSC " OPENOSC_VERSION) : 0;
+        ? csv.begin(decoding::CsvExport::Owner::Usb, application_.decoder_.results(), application_.decoder_.settings(), "OpenAG Meter " OPENOSC_VERSION) : 0;
     if (!ticket) error = csv.refusal() == decoding::CsvExport::Refusal::Busy ? -200 : -230;
     return ticket;
 }

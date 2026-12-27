@@ -15,7 +15,7 @@ uint8_t* string(const char* value, uint16_t* size) {
     USBD_GetString(reinterpret_cast<uint8_t*>(const_cast<char*>(value)), stringBuffer, size);
     return stringBuffer;
 }
-uint8_t* manufacturer(USBD_SpeedTypeDef, uint16_t* size) { return string("OpenOSC", size); }
+uint8_t* manufacturer(USBD_SpeedTypeDef, uint16_t* size) { return string("OpenAG", size); }
 uint8_t* product(USBD_SpeedTypeDef, uint16_t* size) { return string(openosc::board::Current::RecoveryProduct, size); }
 uint8_t* configuration(USBD_SpeedTypeDef, uint16_t* size) { return string("Recovery MSC", size); }
 uint8_t* interfaceName(USBD_SpeedTypeDef, uint16_t* size) { return string("External Flash", size); }

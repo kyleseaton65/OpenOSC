@@ -203,7 +203,7 @@ esp_err_t Portal::settingsPage(httpd_req_t *req) {
 esp_err_t Portal::scpiHostSettings(httpd_req_t *req) {
     if (!localAdminOrigin(req)) {
         httpd_resp_set_status(req, "403 Forbidden");
-        return httpd_resp_sendstr(req, "Open the Wireless Module admin page at openosc.local or its IPv4 address to edit trusted hostnames.");
+        return httpd_resp_sendstr(req, "Open the Wireless Module admin page at openag.local or its IPv4 address to edit trusted hostnames.");
     }
     // The browser can encode each character as %XX and sends textarea line endings as CRLF.
     constexpr size_t MaxFormBytes = 3 * ScpiTrustedHosts::InputBytes + sizeof "hosts=";
@@ -230,7 +230,7 @@ esp_err_t Portal::remoteSettings(httpd_req_t *req) {
     wifi_mode_t mode;
     if (esp_wifi_get_mode(&mode) != ESP_OK || mode == WIFI_MODE_NULL || !localAdminOrigin(req)) {
         httpd_resp_set_status(req, "403 Forbidden");
-        return httpd_resp_sendstr(req, "Open the Wireless Module admin page at openosc.local or its IPv4 address to configure internet access.");
+        return httpd_resp_sendstr(req, "Open the Wireless Module admin page at openag.local or its IPv4 address to configure internet access.");
     }
     RemoteSettings settings;
     char form[3 * sizeof settings.url + sizeof settings.token + 32];

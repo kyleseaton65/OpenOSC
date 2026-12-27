@@ -17,7 +17,7 @@ inline constexpr char SettingsStart[] = R"html(
 <a href="#network">Wi-Fi</a><a href="#services">Services</a><a href="#files">Files</a><a href="#firmware">)html" OPENOSC_COMPANION_CHIP R"html( Update</a>
 )html"
 #if OPENOSC_PANEL_BUNDLE
-R"html(<a href="/panel/">OpenOSC Panel</a>)html"
+R"html(<a href="/panel/">Remote screen</a>)html"
 #endif
 R"html(
 </nav>
@@ -111,7 +111,7 @@ inline constexpr char SettingsEnd[] = R"html(
 </section>
 <section id="firmware" aria-labelledby="firmware-heading">
 <h2 id="firmware-heading">)html" OPENOSC_COMPANION_CHIP R"html( Update</h2>
-<p class="hint update-target">Update the )html" OPENOSC_COMPANION_CHIP R"html( Wireless Module here. To update the instrument, use OpenOSC Recovery on the instrument.</p>
+<p class="hint update-target">Update the )html" OPENOSC_COMPANION_CHIP R"html( Wireless Module here. To update the instrument, use OpenAG Meter Recovery on the instrument.</p>
 )html";
 
 inline esp_err_t option(httpd_req_t *req, unsigned value, bool selected, const char *label, const char *unit = "") {

@@ -16,7 +16,7 @@ int16_t ApplicationController::saveDecoderCsv(uint32_t now) {
     if (shutdown_ != Shutdown::None || shutdownSequence_.active() || recoveryPending_) return -200;
     if (file.busy()) return -200;
     const auto *result = decoder_.results().published();
-    const uint32_t ticket = csv.begin(decoding::CsvExport::Owner::File, decoder_.results(), decoder_.settings(), "OpenOSC " OPENOSC_VERSION);
+    const uint32_t ticket = csv.begin(decoding::CsvExport::Owner::File, decoder_.results(), decoder_.settings(), "OpenAG Meter " OPENOSC_VERSION);
     if (!ticket) {
         const auto refusal = csv.refusal();
         if (uiReady_) {

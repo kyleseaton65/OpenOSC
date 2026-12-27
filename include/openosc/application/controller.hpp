@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/companion/agio.hpp"
 #if OPENOSC_BOARD == 703
 #include "openosc/calibration/interleave_match_wizard.hpp"
 #endif
@@ -607,7 +608,7 @@ private:
     bool restoreAuto();
     void serviceInstruments(uint32_t now);
     void queuePlotSave(uint32_t now);
-    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Ag, AgSensor, AgHookup, AgSimulation, AgSensorSim };
+    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Ag, AgSensor, AgHookup, AgSimulation, AgSensorSim, AgPulse, AgGps };
     Panel panel_ = Panel::None;
     // AG mode (ag_keys.cpp): a stop of the MODE cycle on the scope hardware with ag presets. The scope and
     // decoder in force when AG was entered come back when it is left (agSaved_).
@@ -618,9 +619,23 @@ private:
     void agHookupKeys(uint32_t keys, uint32_t now);
     void agSimulationKeys(uint32_t keys, uint32_t now);
     void agSensorSimKeys(uint32_t keys, uint32_t now);
-    enum class AgTest : uint8_t { Can250k, Can500k, Sensor, SweepSim } agTest_ = AgTest::Can250k; // The hookup screen's test.
+    void agPulseKeys(uint32_t keys, uint32_t now);
+    void openAgSimulation(unsigned row = 0);
+    void openAgGps(unsigned row = 0);
+    void agGpsKeys(uint32_t keys, uint32_t now);
+    enum class AgTest : uint8_t { Can250k, Can500k, Sensor, SweepSim, Sweep10V, Switch12V, Pulses, Gps } agTest_ = AgTest::Can250k; // The hookup screen's test.
     void openAgHookup(AgTest test);
-    bool startSweepSim(uint32_t now, bool calibration = false); // AG sensor simulation: the table, GEN, output on.
+    // AG simulations on GEN: the table, the AG I/O board's Direct or Amp x2.5 path, output on.
+    enum class AgWave : uint8_t { Sweep5V, Sweep10V, CalibrationSteps, Switch12V, Pulses };
+    bool startAgWave(AgWave wave, uint32_t now);
+    bool startSweepSim(uint32_t now, bool calibration = false) { return startAgWave(calibration ? AgWave::CalibrationSteps : AgWave::Sweep5V, now); }
+    // The AG I/O board's outputs (relay/boost and the NMEA simulator), sent over the Wireless Module link.
+    void sendAgIo(uint32_t now);
+    void setAgAmp(bool amp, uint32_t now) { agIo_.flags = uint8_t(amp ? (agIo_.flags | companion::AgAmp) : (agIo_.flags & ~companion::AgAmp)); sendAgIo(now); }
+    bool agAmp() const { return agIo_.flags & companion::AgAmp; }
+    companion::AgIoRequest agIo_{};
+    bool agPulse12_ = true;
+    uint8_t agPulseHz_ = 4, agGpsSpeed_ = 4, agGpsHeading_ = 0;
     bool applyAgSetup(const ag::PresetSetup &setup, uint32_t now);
     void leaveAg(uint32_t now);
     struct AgSaved {

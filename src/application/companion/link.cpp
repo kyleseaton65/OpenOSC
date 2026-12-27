@@ -61,7 +61,7 @@ bool Link::workDue(uint32_t now) const {
     if (wakePending_ || pulsing_) return true;
     if (pending_ != Command{}) return transferActive_ || retry_.due(now) || retry_.expired(now);
     if (state_ == State::Starting) return int32_t(now - deadline_) >= 0;
-    return state_ == State::Stopping || queuedCommand_ || int32_t(now - statusAt_) >= 0 ||
+    return state_ == State::Stopping || queuedCommand_ || agDirty_ || int32_t(now - statusAt_) >= 0 ||
            (loadingNetworks_ && !(status_.flags & Flag::Scanning) && networkCount_ < status_.networks && networkCount_ < Networks) ||
            exchangeDue(now) || fileDue(now) || autoClockDue(now);
 }
@@ -193,6 +193,9 @@ void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     autoClockPending_ = false;
     buzzerAwaitingStatus_ = false;
     parked_ = false;
+    // The module's outputs are off once it sleeps or restarts: send the wanted ones again when it is back.
+    agDirty_ = agWanted_.flags != 0;
+    if (agState_ == AgIoState::On) agState_ = AgIoState::Sending;
     releaseStream();
     state_ = next;
     if (next != State::Debug) status_ = {};
@@ -253,6 +256,12 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         return;
     }
     if (frame.data[0] == uint8_t(Result::Sleeping)) { finish(usb, State::Off, TextId::MsgCompanionAsleepAfterInactivity); return; }
+    if (frame.command == Command::AgIo) { // A module without the AG I/O board answers Failed.
+        const bool ok = frame.data[0] == uint8_t(Result::Ok);
+        agState_ = !ok ? AgIoState::Refused : agWanted_.flags ? AgIoState::On : AgIoState::Off;
+        ++revision_;
+        return;
+    }
     if (frame.command == Command::Link) { // Not known to an older module (Failed): the link stays at Baud.
         // Its reply can come at either speed (the retries alternate them): the agreed one from here.
         // Refused, the module stays at the speed it answered at: a lower index next, if any.
@@ -626,6 +635,10 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
     } else if (queuedCommand_) {
         launch(queued_.command, queued_.data, queued_.size, now); queuedCommand_ = false;
         std::memset(queued_.data, 0, sizeof queued_.data);
+    } else if (agDirty_) {
+        uint8_t data[AgIoBytes];
+        writeAgIo(data, agWanted_);
+        launch(Command::AgIo, data, sizeof data, now); agDirty_ = false;
     } else if (int32_t(now - statusAt_) >= 0) {
         const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |
                               IncludeBuzzer | IncludeBuzzerHold |

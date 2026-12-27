@@ -105,7 +105,7 @@ esp_err_t uploadRecovery(httpd_req_t *req) {
     if (!first || !watchdog.registered())
         return error(req, "Could not prepare the Recovery upload.", HTTPD_500_INTERNAL_SERVER_ERROR);
     if (!read(req, first.get(), sector) || !matches(first.get(), RecoveryProject))
-        return error(req, "Select the OpenOSC " OPENOSC_COMPANION_CHIP " web Recovery .bin.");
+        return error(req, "Select the OpenAG Meter " OPENOSC_COMPANION_CHIP " web Recovery .bin.");
     if (esp_ota_get_boot_partition() != app && !selectApplication())
         return error(req, "Could not keep the companion application selected.", HTTPD_500_INTERNAL_SERVER_ERROR);
 

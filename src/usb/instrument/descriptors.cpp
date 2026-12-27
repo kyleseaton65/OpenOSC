@@ -11,7 +11,7 @@ uint8_t stringBuffer[128] OPENOSC_DMA_DATA;
 uint8_t *device(USBD_SpeedTypeDef, uint16_t *size) { *size = sizeof deviceDescriptor; return deviceDescriptor; }
 uint8_t *lang(USBD_SpeedTypeDef, uint16_t *size) { *size = sizeof language; return language; }
 uint8_t *string(const char *value, uint16_t *size) { USBD_GetString(reinterpret_cast<uint8_t*>(const_cast<char*>(value)), stringBuffer, size); return stringBuffer; }
-uint8_t *manufacturer(USBD_SpeedTypeDef, uint16_t *size) { return string("OpenOSC", size); }
+uint8_t *manufacturer(USBD_SpeedTypeDef, uint16_t *size) { return string("OpenAG", size); }
 uint8_t *product(USBD_SpeedTypeDef, uint16_t *size) { return string(openosc::board::Current::InstrumentProduct, size); }
 uint8_t *config(USBD_SpeedTypeDef, uint16_t *size) { return string("USBTMC + SCPI serial", size); }
 uint8_t *interface(USBD_SpeedTypeDef, uint16_t *size) { return string("SCPI", size); }
