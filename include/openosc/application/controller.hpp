@@ -623,10 +623,10 @@ private:
     void openAgSimulation(unsigned row = 0);
     void openAgGps(unsigned row = 0);
     void agGpsKeys(uint32_t keys, uint32_t now);
-    enum class AgTest : uint8_t { Can250k, Can500k, Sensor, SweepSim, Sweep10V, Switch12V, Pulses, Gps } agTest_ = AgTest::Can250k; // The hookup screen's test.
+    enum class AgTest : uint8_t { Can250k, Can500k, Sensor, SweepSim, Sweep10V, Switch12V, Pulses, Gps, Steady12V } agTest_ = AgTest::Can250k; // The hookup screen's test.
     void openAgHookup(AgTest test);
     // AG simulations on GEN: the table, the AG I/O board's Direct or Amp x2.5 path, output on.
-    enum class AgWave : uint8_t { Sweep5V, Sweep10V, CalibrationSteps, Switch12V, Pulses };
+    enum class AgWave : uint8_t { Sweep5V, Sweep10V, CalibrationSteps, Switch12V, Pulses, Steady12V };
     bool startAgWave(AgWave wave, uint32_t now);
     bool startSweepSim(uint32_t now, bool calibration = false) { return startAgWave(calibration ? AgWave::CalibrationSteps : AgWave::Sweep5V, now); }
     // The AG I/O board's outputs (relay/boost and the NMEA simulator), sent over the Wireless Module link.

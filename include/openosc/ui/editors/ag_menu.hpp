@@ -30,16 +30,16 @@ inline const char *agBoardNotice(companion::Link::AgIoState state, bool amp) {
 // AG > Simulation (the generator standing in for a part), and its pages.
 class AgSimulationMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Output, SensorSimulation, Switch12V, Pulses, Gps, Count };
+    enum Row : unsigned { Output, SensorSimulation, Switch12V, Steady12V, Pulses, Gps, Count };
     AgSimulationMenu(bool amp = false, companion::Link::AgIoState state = companion::Link::AgIoState::Off) : amp_(amp), state_(state) {}
     const char *title() const override { return "SIMULATION"; }
     const char *notice() const override { return agBoardNotice(state_, amp_); }
     unsigned count() const override { return Count; }
     PropertyKind kind(unsigned row) const override {
-        return row == Output ? PropertyKind::Choice : row == Switch12V ? PropertyKind::Action : PropertyKind::Page;
+        return row == Output ? PropertyKind::Choice : row == Switch12V || row == Steady12V ? PropertyKind::Action : PropertyKind::Page;
     }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"Generator output", "Sensor simulation", "12 V switch on/off", "Speed / pulse signal", "GPS (NMEA) output"};
+        static constexpr const char *names[] = {"Generator output", "Sensor simulation", "12 V switch on/off", "12 V steady on", "Speed / pulse signal", "GPS (NMEA) output"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned row, char *output, size_t capacity) const override {
@@ -266,9 +266,20 @@ public:
         AgInstructions page("SIMULATE: 12V SWITCH");
         page.text("Disconnect the switch. Connect AG connector pin 1 (OUT) to the ECU's switch input wire, and pin 2 "
                   "(GND) to chassis ground.\n\n"
-                  "The AG board's amplifier switches on, and the output toggles between 0 V and 12 V, one second on "
-                  "and one second off. The ECU or display should show the switch turning on and off.\n\n"
+                  "The AG board's amplifier switches on, and the output toggles between 0 V and 12 V, three seconds on "
+                  "and three seconds off. The ECU or display should show the switch turning on and off.\n\n"
                   "Use this only on inputs that expect a 12 V signal. Press F4 to turn the output off.\n\n"
+                  "Press MENU to start the output, or F4 to go back.");
+        return page;
+    }
+    static AgInstructions steady12V() {
+        AgInstructions page("SIMULATE: 12V STEADY");
+        page.text("Disconnect the switch or supply wire. Connect AG connector pin 1 (OUT) to the ECU's input wire, and "
+                  "pin 2 (GND) to chassis ground.\n\n"
+                  "The AG board's amplifier switches on, and OUT holds a steady 12 V, as if a switch were held on. Use "
+                  "it to check the exact output level, or an input that needs a constant 12 V signal. It is a signal, "
+                  "not a power supply: don't use it to run a load.\n\n"
+                  "Press F4 to turn the output off.\n\n"
                   "Press MENU to start the output, or F4 to go back.");
         return page;
     }
