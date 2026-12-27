@@ -9,6 +9,7 @@
 #include "openosc/application/meter_function_popup.hpp"
 #include "openosc/application/state.hpp"
 #include "openosc/ag/presets.hpp"
+#include "openosc/ui/editors/ag_menu.hpp"
 #include "openosc/application/preferences_result.hpp"
 #include "openosc/input/gestures.hpp"
 #include "openosc/input/scope_scale_repeat.hpp"
@@ -620,6 +621,7 @@ private:
     void agSimulationKeys(uint32_t keys, uint32_t now);
     void agSensorSimKeys(uint32_t keys, uint32_t now);
     void agPulseKeys(uint32_t keys, uint32_t now);
+    bool agPulseRunning() const;
     void openAgSimulation(unsigned row = 0);
     void openAgGps(unsigned row = 0);
     void agGpsKeys(uint32_t keys, uint32_t now);
@@ -634,8 +636,8 @@ private:
     void setAgAmp(bool amp, uint32_t now) { agIo_.flags = uint8_t(amp ? (agIo_.flags | companion::AgAmp) : (agIo_.flags & ~companion::AgAmp)); sendAgIo(now); }
     bool agAmp() const { return agIo_.flags & companion::AgAmp; }
     companion::AgIoRequest agIo_{};
-    bool agPulse12_ = true;
-    uint8_t agPulseHz_ = 4, agGpsSpeed_ = 4, agGpsHeading_ = 0;
+    ui::AgPulseSetup agPulse_;
+    uint8_t agGpsSpeed_ = 4, agGpsHeading_ = 0;
     bool applyAgSetup(const ag::PresetSetup &setup, uint32_t now);
     void leaveAg(uint32_t now);
     struct AgSaved {

@@ -41,7 +41,7 @@ public:
         return row == Switch12V || row == Steady12V ? PropertyKind::Action : PropertyKind::Page;
     }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"Sensor simulation", "12 V switch on/off", "12 V steady on", "Speed / pulse signal", "GPS (NMEA) output"};
+        static constexpr const char *names[] = {"Sensor simulation", "12 V switch on/off", "12 V steady on", "Speed / radar signal", "GPS (NMEA) output"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
@@ -61,45 +61,92 @@ public:
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
 };
-// AG > Simulation > Speed / pulse signal: a square wave of 5 V (Direct) or 12 V (Amp) for a speed,
-// RPM or flow sensor input.
-inline constexpr uint16_t AgPulseHz[] = {5, 10, 20, 50, 100, 200, 500, 1000, 2000};
-inline constexpr unsigned AgPulseHzCount = sizeof AgPulseHz / sizeof *AgPulseHz;
+// AG > Simulation > Speed / radar signal: a square wave of 5 V (Direct) or 12 V (Amp) for a radar,
+// GPS speed, wheel, RPM or flow sensor input. A sensor preset turns a ground speed into its frequency
+// (the sensor's Hz per mph); Custom sets the frequency itself with UP/DOWN.
+struct AgPulseSensor { const char *name; double hzPerMph; };
+inline constexpr AgPulseSensor AgPulseSensors[] = {
+    {"Radar 44 Hz/mph (DICKEY-john)", 44.0},
+    {"Radar 59 Hz/mph (DICKEY-john)", 59.0},
+    {"GPS speed 58.1 Hz/mph (TeeJet)", 58.11},
+    {"Custom frequency", 0},
+};
+inline constexpr unsigned AgPulseSensorCount = sizeof AgPulseSensors / sizeof *AgPulseSensors;
+inline constexpr unsigned AgPulseCustom = AgPulseSensorCount - 1;
+struct AgPulseSetup {
+    uint8_t sensor = 0;      // AgPulseSensors.
+    uint16_t deciMph = 50;   // The simulated ground speed, 0.1 mph (presets).
+    uint16_t customHz = 100; // Custom frequency, 1 Hz.
+    bool twelve = true;      // 12 V through the amplifier, else 5 V direct.
+    double hz() const {
+        if (sensor >= AgPulseCustom) return customHz;
+        return AgPulseSensors[sensor].hzPerMph * deciMph / 10.0;
+    }
+};
+inline constexpr int32_t AgPulseMaxDeciMph = 400, AgPulseMinDeciMph = 1, AgPulseMaxHz = 5000, AgPulseMinHz = 1;
 class AgPulseMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Level, Frequency, Start, Count };
-    AgPulseMenu(bool twelve, unsigned hz) : twelve_(twelve), hz_(hz < AgPulseHzCount ? hz : 0) {}
-    const char *title() const override { return "SPEED / PULSE SIGNAL"; }
+    enum Row : unsigned { Sensor, Speed, Frequency, Level, Start, Count };
+    explicit AgPulseMenu(const AgPulseSetup &setup, bool running = false) : setup_(setup), running_(running) {}
+    const char *title() const override { return "SPEED / RADAR SIGNAL"; }
+    const char *notice() const override {
+        return running_ ? "Output ON: speed and frequency changes apply at once" : nullptr;
+    }
     unsigned count() const override { return Count; }
-    PropertyKind kind(unsigned row) const override { return row == Start ? PropertyKind::Action : PropertyKind::Choice; }
+    PropertyKind kind(unsigned row) const override {
+        switch (row) {
+        case Sensor: case Level: return PropertyKind::Choice;
+        case Speed: return custom() ? PropertyKind::Info : PropertyKind::Number;
+        case Frequency: return custom() ? PropertyKind::Number : PropertyKind::Info;
+        default: return PropertyKind::Action;
+        }
+    }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"Level", "Frequency", "Start output"};
+        static constexpr const char *names[] = {"Sensor", "Ground speed", "Frequency", "Level", "Start output"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned row, char *output, size_t capacity) const override {
         if (!capacity) return;
-        if (row == Level) std::snprintf(output, capacity, "%s", twelve_ ? "12 V (Amp)" : "5 V");
-        else if (row == Frequency) std::snprintf(output, capacity, "%u Hz", unsigned(AgPulseHz[hz_]));
-        else output[0] = 0;
+        output[0] = 0;
+        if (row == Sensor) std::snprintf(output, capacity, "%s", AgPulseSensors[setup_.sensor].name);
+        else if (row == Speed) {
+            if (custom()) std::snprintf(output, capacity, "-");
+            else std::snprintf(output, capacity, "%u.%u mph (%.1f km/h)", setup_.deciMph / 10u, setup_.deciMph % 10u,
+                               setup_.deciMph * 0.1609344);
+        } else if (row == Frequency) std::snprintf(output, capacity, "%.1f Hz", setup_.hz());
+        else if (row == Level) std::snprintf(output, capacity, "%s", setup_.twelve ? "12 V (Amp)" : "5 V");
     }
-    unsigned options(unsigned row) const override { return row == Level ? 2 : row == Frequency ? AgPulseHzCount : 0; }
-    unsigned option(unsigned row) const override { return row == Level ? unsigned(twelve_) : row == Frequency ? hz_ : 0; }
+    unsigned options(unsigned row) const override { return row == Sensor ? AgPulseSensorCount : row == Level ? 2 : 0; }
+    unsigned option(unsigned row) const override { return row == Sensor ? setup_.sensor : row == Level ? unsigned(setup_.twelve) : 0; }
     void optionName(unsigned row, unsigned index, char *output, size_t capacity) const override {
         if (!capacity) return;
-        if (row == Level) std::snprintf(output, capacity, "%s", index ? "12 V (Amp)" : "5 V");
-        else if (row == Frequency && index < AgPulseHzCount) std::snprintf(output, capacity, "%u Hz", unsigned(AgPulseHz[index]));
-        else output[0] = 0;
+        output[0] = 0;
+        if (row == Sensor && index < AgPulseSensorCount) std::snprintf(output, capacity, "%s", AgPulseSensors[index].name);
+        else if (row == Level) std::snprintf(output, capacity, "%s", index ? "12 V (Amp)" : "5 V");
     }
     bool choose(unsigned row, unsigned index) override {
-        if (row == Level && index < 2) { twelve_ = index; return true; }
-        if (row == Frequency && index < AgPulseHzCount) { hz_ = index; return true; }
+        if (row == Sensor && index < AgPulseSensorCount) { setup_.sensor = uint8_t(index); return true; }
+        if (row == Level && index < 2) { setup_.twelve = index; return true; }
         return false;
     }
-    bool twelve() const { return twelve_; }
-    unsigned hz() const { return hz_; }
+    // Speed: LEFT/RIGHT 0.1 mph, UP/DOWN 1 mph. Frequency: LEFT/RIGHT 1 Hz, UP/DOWN 10 Hz.
+    void adjust(unsigned row, int step) override { setNumber(row, number(row) + step); }
+    int coarseStep(unsigned row) const override { return row == Speed || row == Frequency ? 10 : 1; }
+    int32_t number(unsigned row) const override { return row == Speed ? setup_.deciMph : row == Frequency ? setup_.customHz : 0; }
+    void setNumber(unsigned row, int32_t value) override {
+        if (row == Speed) setup_.deciMph = uint16_t(value < AgPulseMinDeciMph ? AgPulseMinDeciMph : value > AgPulseMaxDeciMph ? AgPulseMaxDeciMph : value);
+        if (row == Frequency) setup_.customHz = uint16_t(value < AgPulseMinHz ? AgPulseMinHz : value > AgPulseMaxHz ? AgPulseMaxHz : value);
+    }
+    bool range(unsigned row, int32_t &low, int32_t &high) const override {
+        if (row == Speed) { low = AgPulseMinDeciMph; high = AgPulseMaxDeciMph; return true; }
+        if (row == Frequency) { low = AgPulseMinHz; high = AgPulseMaxHz; return true; }
+        return false;
+    }
+    const AgPulseSetup &setup() const { return setup_; }
 private:
-    bool twelve_;
-    unsigned hz_;
+    bool custom() const { return setup_.sensor >= AgPulseCustom; }
+    AgPulseSetup setup_;
+    bool running_;
 };
 // AG > Simulation > GPS (NMEA) output: GGA, RMC and VTG out of the AG connector's RS-232 pins, for a
 // display or rate controller that takes GPS speed. Every choice applies at once.
@@ -273,16 +320,22 @@ public:
                   "Press MENU to start the output, or F4 to go back.");
         return page;
     }
-    static AgInstructions pulses(bool twelve, unsigned hz) {
-        AgInstructions page("SIMULATE: SPEED / PULSE SIGNAL");
+    static AgInstructions pulses(const AgPulseSetup &setup) {
+        AgInstructions page("SIMULATE: SPEED / RADAR SIGNAL");
+        char what[96];
+        if (setup.sensor >= AgPulseCustom) std::snprintf(what, sizeof what, "%.1f Hz", setup.hz());
+        else std::snprintf(what, sizeof what, "%.1f Hz, which a %s reads as %u.%u mph (%.1f km/h)", setup.hz(),
+                           AgPulseSensors[setup.sensor].name, setup.deciMph / 10u, setup.deciMph % 10u, setup.deciMph * 0.1609344);
         std::snprintf(page.body_, sizeof page.body_,
-                      "Unplug the speed, RPM or flow sensor. Connect AG connector pin 1 (OUT) to the ECU's sensor signal "
-                      "pin, and pin 2 (GND) to the sensor ground pin.\n\n"
+                      "Unplug the radar, GPS speed, wheel or RPM sensor. Connect AG connector pin 1 (OUT) to the "
+                      "monitor's speed signal wire, and pin 2 (GND) to the sensor ground wire.\n\n"
                       "Never connect OUT to the sensor's supply wire.\n\n"
-                      "The output is a %s square wave at %u Hz%s. The display should show a steady speed or RPM, and "
-                      "it should change when you pick another frequency. Press F4 to turn the output off.\n\n"
+                      "The output is a %s square wave at %s%s.\n\n"
+                      "Set the monitor's speed source and calibration number for this sensor type. While the output "
+                      "runs, open this menu again and change the speed or frequency: the output follows at once. "
+                      "Press F4 on the generator screen to turn it off.\n\n"
                       "Press MENU to start the output, or F4 to go back.",
-                      twelve ? "0 to 12 V" : "0 to 5 V", hz, twelve ? " (the AG board's amplifier switches on)" : "");
+                      setup.twelve ? "0 to 12 V" : "0 to 5 V", what, setup.twelve ? " (the AG board's amplifier switches on)" : "");
         return page;
     }
     static AgInstructions gps() {
