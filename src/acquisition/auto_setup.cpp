@@ -39,7 +39,7 @@ void AutoSetup::begin(const ScopeRequest &request,unsigned channel,uint32_t now,
     state_=State::Searching; attempts_=0; hasSequence_=timing_=verified_=provisional_=counterRejected_=false;
     counterWait_=CounterWait::None;
     totalDeadline_=now+600000;
-    begun_=now; slowSeen_=slowFound_=false;
+    begun_=now; slowSeen_=slowFound_=slowHold_=false;
     changed(now);
 }
 bool AutoSetup::changed(uint32_t now) {

@@ -22,7 +22,7 @@ private:
     // SlowWaitMs from the start for the other level; two flat levels SlowStepMillivolts or more apart
     // are such a switch: ranges for both, the trigger between them, and a ten times longer window
     // (a 15 Hz seed signal shows its edges there) until SlowTimebaseNs, where it rolls.
-    static constexpr uint32_t SlowWaitMs = 8000;
+    static constexpr uint32_t SlowWaitMs = 6000;
     static constexpr double SlowStepMillivolts = 2000, SlowFlatMillivolts = 1000;
     static constexpr uint64_t SlowTimebaseNs = 1000000000;
     enum class Slow : uint8_t { None, Wider, Done };
@@ -30,7 +30,7 @@ private:
     bool waitSlow(uint32_t now);
     uint32_t begun_ = 0;
     double slowLow_ = 0, slowHigh_ = 0;
-    bool slowSeen_ = false, slowFound_ = false;
+    bool slowSeen_ = false, slowFound_ = false, slowHold_ = false;
     static bool atNoiseFloor(const SignalSummary &summary, const ChannelMetadata &channel);
     bool vertical(const FrameView &frame,SignalSummary (&summary)[2],uint8_t &usable);
     // Edges of a channel within its band, and the period most of them agree on (if any).

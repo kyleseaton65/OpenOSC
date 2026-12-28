@@ -75,7 +75,9 @@ bool AutoSetup::timing(const SignalBand &band,const Periodicity &raw,double samp
     }
     // Give aliased and slow signals their usual timing trials before rejecting
     // the ADC floor. A periodic signal remains usable even at low amplitude.
-    if (raw.noiseFloor) { state_=State::NoSignal; return false; }
+    // Noise around 0 V on the most sensitive range is also the off half of a slow switch or pulse
+    // train (a 3 Hz flow meter): wait for its other level before giving up.
+    if (raw.noiseFloor) { if (waitSlow(now)) return false; state_=State::NoSignal; return false; }
     // The level was set on an earlier record, possibly at another timebase: checked once on this
     // one, and moved (one more trial) if the middle of its band is elsewhere.
     const int16_t level=levelOf(band);

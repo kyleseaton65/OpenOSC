@@ -13,10 +13,13 @@
 namespace openosc::ag {
 // Sensor test: the supply sets the scale, the type the time and the readouts.
 enum class Supply : uint8_t { V5, V12, V24, Count };
-enum class SensorType : uint8_t { Sweep, Temperature, Pressure, Count };
+enum class SensorType : uint8_t { Sweep, Temperature, Pressure, Seed, Radar, Flow, Count };
+// Seed, radar and flow sensors switch between 0 V and the supply: a triggered square, not a rolling level.
+constexpr bool pulseSensor(SensorType t) { return t == SensorType::Seed || t == SensorType::Radar || t == SensorType::Flow; }
 inline const char *supplyName(Supply s) { return s == Supply::V5 ? "5V" : s == Supply::V12 ? "12V" : s == Supply::V24 ? "24V" : ""; }
 inline const char *sensorName(SensorType t) {
-    return t == SensorType::Sweep ? "Sweep / pot" : t == SensorType::Temperature ? "Temp" : t == SensorType::Pressure ? "Pressure" : "";
+    return t == SensorType::Sweep ? "Sweep / pot" : t == SensorType::Temperature ? "Temp" : t == SensorType::Pressure ? "Pressure"
+         : t == SensorType::Seed ? "Seed" : t == SensorType::Radar ? "Radar / speed" : t == SensorType::Flow ? "Flow meter" : "";
 }
 constexpr uint32_t supplyMillivolts(Supply s) { return s == Supply::V5 ? 5000 : s == Supply::V12 ? 12000 : 24000; }
 // V/div so the supply fits with a division to spare: 5 V at 1, 12 V at 2, 24 V at 5.
@@ -24,6 +27,11 @@ constexpr uint32_t supplyMillivoltsPerDivision(Supply s) { return s == Supply::V
 // Roll timebases (rolling needs 200 ms/div or slower): a sweep 2 s on screen, pressure 5 s, temperature 10 s.
 constexpr uint64_t sensorTimebaseNs(SensorType t) {
     return t == SensorType::Sweep ? 200000000ULL : t == SensorType::Pressure ? 500000000ULL : 1000000000ULL;
+}
+// Pulse sensors, a few cycles across at their usual rates: radar 5 ms/div (44..300 Hz, 1..5+ mph),
+// seed 50 ms/div (5..50 seeds/s), flow 100 ms/div (about 1..20 Hz: 20 gpm at 10 PPG is 3.3 Hz).
+constexpr uint64_t pulseTimebaseNs(SensorType t) {
+    return t == SensorType::Radar ? 5000000ULL : t == SensorType::Seed ? 50000000ULL : 100000000ULL;
 }
 
 // The V/div at the probe tip, as the nearest range at or above it for the channel's probe ratio.
@@ -93,7 +101,9 @@ inline PresetSetup canSetup(uint32_t bitrate, const ScopeRequest &current, const
 
 // Sensor test: CH1 alone, 0 V a division above the bottom, rolling; guide lines at 10 % and 90 % of the
 // supply (0.5 / 4.5 V on 5 V) and min / max / average readouts. The decoder goes off.
+inline PresetSetup pulseSetup(Supply supply, SensorType type, const ScopeRequest &current, const decoding::Settings &decoder);
 inline PresetSetup sensorSetup(Supply supply, SensorType type, const ScopeRequest &current, const decoding::Settings &decoder) {
+    if (pulseSensor(type)) return pulseSetup(supply, type, current, decoder);
     PresetSetup s;
     s.scope = current; s.decoder = decoder;
     auto &f = s.scope.frontend;
@@ -123,6 +133,37 @@ inline PresetSetup sensorSetup(Supply supply, SensorType type, const ScopeReques
     s.guides = true;
     s.smooth = true;
     s.guideMillivolts[0] = high; s.guideMillivolts[1] = low;
+    s.hint = "CH1 = sensor signal, ground clip to sensor ground";
+    return s;
+}
+// Seed / radar / flow: CH1 alone, 0 V a division above the bottom, triggered on the rising edge at half
+// the supply; frequency, duty, max and min readouts; guide lines at 10 % and 90 % of the supply (a good
+// sensor swings past both). Flow is slow enough that Auto would free-run between pulses: Normal.
+inline PresetSetup pulseSetup(Supply supply, SensorType type, const ScopeRequest &current, const decoding::Settings &decoder) {
+    PresetSetup s;
+    s.scope = current; s.decoder = decoder;
+    auto &f = s.scope.frontend;
+    auto &t = s.scope.trigger;
+    f.enabled[0] = true; f.enabled[1] = false;
+    f.coupling[0] = scope::Coupling::Dc;
+    f.range[0] = rangeFor(supplyMillivoltsPerDivision(supply), s.scope, 0);
+    f.position[0] = positionAbove(1);
+    s.scope.timebaseNs = pulseTimebaseNs(type);
+    t.type = scope::TriggerType::Edge;
+    t.channel = scope::Channel::Ch1;
+    t.reject = true;
+    t.edge = scope::Edge::Rising;
+    t.mode = type == SensorType::Flow ? scope::TriggerMode::Normal : scope::TriggerMode::Auto;
+    t.position = 200; // 20 % pre-trigger.
+    s.triggerMillivolts = int32_t(supplyMillivolts(supply) / 2);
+    s.decoder.enabled = 0;
+    using M = scope::Measurement;
+    const M order[4] = {M::Frequency, M::Duty, M::Maximum, M::Minimum};
+    s.readouts = true;
+    for (unsigned i = 0; i < scope::ReadoutSelection::PerChannel; ++i) s.readout[i] = unsigned(order[i]);
+    s.guides = true;
+    s.smooth = false;
+    s.guideMillivolts[0] = int32_t(supplyMillivolts(supply) * 9 / 10); s.guideMillivolts[1] = int32_t(supplyMillivolts(supply) / 10);
     s.hint = "CH1 = sensor signal, ground clip to sensor ground";
     return s;
 }

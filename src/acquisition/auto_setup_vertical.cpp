@@ -93,6 +93,10 @@ bool AutoSetup::vertical(const FrameView &frame,SignalSummary (&summaries)[2],ui
                 // clipped on: never retry a finer range whose capture already clipped, so the search
                 // does not swap ranges until its 64 trials run out (AG build).
                 minimumRange_[c] = range;
+                // A clip after a flat record: the other half of a slow pulse train. Climbing a range per
+                // high half would use up the wait, so measure it on the coarsest range and stay there
+                // through the low halves until slowSwitch has both levels (AG build).
+                if (c == channel_ && slowSeen_ && !slowFound_) { range = VoltageRanges::Count-1; slowHold_ = true; }
                 change=true;
             } else clipped|=1U<<c;
             continue;
@@ -101,7 +105,7 @@ bool AutoSetup::vertical(const FrameView &frame,SignalSummary (&summaries)[2],ui
         if (s.maximum-s.minimum<4 && peak<4) {
             // Below 4 codes the signal is under 4 codes' worth: go straight to the range that would
             // show that much within the display's target height, not one step.
-            if (adjust && range > minimumRange_[c]) {
+            if (adjust && range > minimumRange_[c] && !(c == channel_ && slowHold_ && !slowFound_)) {
                 range = std::clamp(rangeFor(4*channel.voltsPerCode*1000), unsigned(minimumRange_[c]), range-1);
                 change = true;
             }

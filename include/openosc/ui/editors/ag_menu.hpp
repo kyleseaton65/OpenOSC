@@ -303,7 +303,13 @@ public:
     }
     bool choose(unsigned row, unsigned index) override {
         if (row == Supply && index < unsigned(ag::Supply::Count)) { supply_ = ag::Supply(index); return true; }
-        if (row == Type && index < unsigned(ag::SensorType::Count)) { type_ = ag::SensorType(index); return true; }
+        if (row == Type && index < unsigned(ag::SensorType::Count)) {
+            // Pulse sensors usually run on 12 V, the others on 5 V: the supply follows the kind, and can be changed after.
+            const auto type = ag::SensorType(index);
+            if (ag::pulseSensor(type) != ag::pulseSensor(type_)) supply_ = ag::pulseSensor(type) ? ag::Supply::V12 : ag::Supply::V5;
+            type_ = type;
+            return true;
+        }
         return false;
     }
     ag::Supply supply() const { return supply_; }
@@ -330,6 +336,7 @@ public:
     }
     static AgInstructions sensor(ag::Supply supply, ag::SensorType type) {
         using T = ag::SensorType;
+        if (ag::pulseSensor(type)) return pulseSensor(supply, type);
         AgInstructions page(type == T::Sweep ? "SENSOR TEST: SWEEP / POT" : type == T::Temperature ? "SENSOR TEST: TEMPERATURE"
                                                                                                     : "SENSOR TEST: PRESSURE");
         const uint32_t mv = ag::supplyMillivolts(supply);
@@ -347,6 +354,23 @@ public:
         std::snprintf(page.body_, sizeof page.body_,
                       "Back-probe the sensor's signal wire with the CH1 probe tip. Clip the ground to the sensor ground."
                       "\n\n%s\n\nPress MENU to set up the scope, or F4 to go back.", line);
+        return page;
+    }
+    static AgInstructions pulseSensor(ag::Supply supply, ag::SensorType type) {
+        using T = ag::SensorType;
+        AgInstructions page(type == T::Seed ? "SENSOR TEST: SEED" : type == T::Radar ? "SENSOR TEST: RADAR / SPEED" : "SENSOR TEST: FLOW METER");
+        const char *check =
+            type == T::Seed ? "Run the meter or drop seed past the sensor. Each seed gives a pulse, so the frequency "
+                              "reading is seeds per second. Look for clean pulses with no missing or double pulses."
+          : type == T::Radar ? "Drive at a steady speed. Divide the frequency by the sensor's rating (44 or 57 Hz per mph, "
+                               "or check its tag) to get mph. The pulses should stay steady, and should stop when you stop."
+          : "Run product through the meter. Multiply the frequency by 60 and divide by the meter's pulses per gallon to "
+            "get gallons per minute. Slow pulses are normal at low flow. If nothing shows, there are no pulses.";
+        const uint32_t mv = ag::supplyMillivolts(supply);
+        std::snprintf(page.body_, sizeof page.body_,
+                      "Back-probe the sensor's signal wire with the CH1 probe tip. Clip the ground to the sensor ground."
+                      "\n\nThe signal should switch cleanly between about 0 V and %u V, past both guide lines.\n\n%s"
+                      "\n\nPress MENU to set up the scope, or F4 to go back.", unsigned(mv / 1000), check);
         return page;
     }
     // The generator simulating a 5 V pot / pressure sensor (ag::SweepSim) into the ECU's signal pin.
