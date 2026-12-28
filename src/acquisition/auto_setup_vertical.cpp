@@ -88,9 +88,11 @@ bool AutoSetup::vertical(const FrameView &frame,SignalSummary (&summaries)[2],ui
         if (s.minimum<=-ClippingCode || s.maximum>=ClippingCode) {
             if (adjust && range+1<VoltageRanges::Count) {
                 ++range;
-                // A different range may have a different calibrated ADC zero. With a fixed
-                // position, don't retry a finer range whose capture already clipped.
-                if (keepOffset_) minimumRange_[c] = range;
+                // A different range may have a different calibrated ADC zero, and a signal near a
+                // range's top (12 V systems, overshoot) can measure as fitting the finer range it just
+                // clipped on: never retry a finer range whose capture already clipped, so the search
+                // does not swap ranges until its 64 trials run out (AG build).
+                minimumRange_[c] = range;
                 change=true;
             } else clipped|=1U<<c;
             continue;
@@ -147,10 +149,13 @@ bool AutoSetup::vertical(const FrameView &frame,SignalSummary (&summaries)[2],ui
         // target is kept while the extent stays within 3.5 of its 3 target divisions.
         const unsigned target=centre ? centredRange : zeroRange;
         const bool keep=target>range && (!centre || range>=reach) && extent<=settleLimit*VoltageRanges::millivolts(range);
-        const unsigned next=keep ? unsigned(range) : target;
-        const int line=centre ? std::clamp<int>(int(std::lround(CentrePosition+LinesPerDivision*middle/VoltageRanges::millivolts(next))),0,160)
+        const unsigned next=std::max<unsigned>(keep ? unsigned(range) : target, minimumRange_[c]);
+        // At the noise floor the midpoint of the extrema wanders. Return to
+        // zero once so repeated position changes cannot starve the timing trials.
+        const bool follow=centre && (next!=range || !atNoiseFloor(s,channel));
+        const int line=follow ? std::clamp<int>(int(std::lround(CentrePosition+LinesPerDivision*middle/VoltageRanges::millivolts(next))),0,160)
                               : CentrePosition;
-        if (next!=range || std::abs(line-position)>(centre ? PositionTolerance : 0)) { range=next; position=line; change=true; }
+        if (next!=range || std::abs(line-position)>(follow ? PositionTolerance : 0)) { range=next; position=line; change=true; }
     }
     if (!change && clipped && !usable) state_=State::Clipped;
     return change;
