@@ -19,6 +19,7 @@ bool ProtocolMachine::configure(const Settings &s, const scope::FrameMetadata &m
         o.baud = s.uart.baud; o.inverted = s.uartInverted();
         o.format.dataBits = s.uart.dataBits; o.format.parity = Parity(s.uart.parity);
         o.format.stopHalfBits = s.uart.stopHalfBits; o.format.msbFirst = s.uart.msbFirst;
+        o.lines = s.uart.ascii;
         o.timingUncertaintyPoints = window(m) - 1; // Four-lane read skew (EdgeScanner::LaneSkewNs); else 0.
         return emplace<UartDecoder>().configure(o, fs);
     }

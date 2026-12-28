@@ -163,6 +163,7 @@ void UartDecoder::character(ResultSet &result) {
     writer_.push(result, rx_.value(), first, last);
     if (!writer_.exhausted()) result.uartCharacterStart(first);
     groupEnd_ = last;
+    if (options_.lines && rx_.value() == '\n') closeGroup(result);
 }
 void UartDecoder::finish(uint32_t samples, ResultSet &result) {
     if (!configured_) return;

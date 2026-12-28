@@ -64,6 +64,9 @@ struct UartOptions {
     // Characters closer than this many bit times (end of one to START of the next) form one event; 0: one
     // event a character. An error, a break, an unsure START or 255 elements always end the group.
     uint16_t groupIdleBits = 20;
+    // A line feed also ends a group: text sent line after line without a pause (NMEA 0183) gives one
+    // event a line (the ASCII format; AG build).
+    bool lines = false;
     // The capture's edge timing uncertainty in points (four-lane read skew, ProtocolMachine::window - 1;
     // 0: exact). When half a bit is not longer, a START may be timed off by half a bit: every character
     // is then Ambiguous (a quality flag only: the phase and the values are unchanged).
