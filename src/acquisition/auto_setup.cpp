@@ -38,6 +38,7 @@ void AutoSetup::begin(const ScopeRequest &request,unsigned channel,uint32_t now,
     state_=State::Searching; attempts_=0; hasSequence_=timing_=verified_=provisional_=counterRejected_=false;
     counterWait_=CounterWait::None;
     totalDeadline_=now+600000;
+    begun_=now; slowSeen_=false;
     changed(now);
 }
 bool AutoSetup::changed(uint32_t now) {
@@ -68,9 +69,11 @@ bool AutoSetup::observe(const FrameView &frame,uint32_t now,const CounterSnapsho
     }
     sequence_=metadata.sequence; hasSequence_=true;
     SignalSummary summaries[2]; uint8_t usable=0;
-    if (vertical(frame,summaries,usable)) { timing_=false; return changed(now); }
+    const bool rangeChanged=vertical(frame,summaries,usable);
+    if (active() && slowSwitch(frame,summaries)) { complete(); return true; }
+    if (rangeChanged) { timing_=false; return changed(now); }
     if (!active()) return false;
-    if (!usable) { state_=State::NoSignal; return false; }
+    if (!usable) { if (waitSlow(now)) return false; state_=State::NoSignal; return false; } // Perhaps the off half of a slow switch.
     // The level and the edge bands come from the bulk of the codes: one spike must not lift the
     // middle above a square wave, while a train of narrow pulses stays the signal (SignalBands).
     SignalBand bands[2];
@@ -116,6 +119,38 @@ AutoSetup::Periodicity AutoSetup::periodicity(const FrameView &frame,Channel cha
     result.coherent=edges.votedFrequency(frame.metadata().samplesPerSecond.value(),result.hertz);
     if (!result.coherent) result.hertz=0;
     return result;
+}
+// The flat records of the source this search: their levels at the input. Two of them apart by a
+// switch's step take the slow-switch setup (see SlowWaitMs).
+bool AutoSetup::slowSwitch(const FrameView &frame, const SignalSummary (&summaries)[2]) {
+    const unsigned c=channel_;
+    const auto &s=summaries[c];
+    if (!trial_.frontend.enabled[c] || !s.valid || s.minimum<=-125 || s.maximum>=125) return false;
+    const auto &channel=frame.metadata().channels[c];
+    const double millivoltsPerCode=channel.voltsPerCode*1000;
+    if ((s.maximum-s.minimum)*millivoltsPerCode>=SlowFlatMillivolts) return false; // An edge or a waveform.
+    const double level=((s.maximum+s.minimum)/2.0-channel.zeroCode)*millivoltsPerCode;
+    if (!slowSeen_) { slowLow_=slowHigh_=level; slowSeen_=true; return false; }
+    slowLow_=std::min(slowLow_,level); slowHigh_=std::max(slowHigh_,level);
+    if (slowHigh_-slowLow_<SlowStepMillivolts) return false;
+    // Both levels within 3 divisions of the middle line, the offset bringing the middle to the centre.
+    const double middle=(slowHigh_+slowLow_)/2, half=(slowHigh_-slowLow_)/2;
+    unsigned range=minimumRange_[c];
+    while (range+1<VoltageRanges::Count &&
+           (half>3*double(VoltageRanges::millivolts(range)) || std::abs(middle)>4*double(VoltageRanges::millivolts(range)))) ++range;
+    trial_.frontend.range[c]=range;
+    trial_.frontend.position[c]=std::clamp<int>(int(std::lround(80+20*middle/VoltageRanges::millivolts(range))),0,160);
+    trial_.trigger.channel=Channel(c);
+    trial_.trigger.level=0; // The middle, now at the centre.
+    trial_.timebaseNs=SlowTimebaseNs;
+    return true;
+}
+// A flat or empty source, early in the search: keep looking (the same trial) for a slow switch's
+// other level.
+bool AutoSetup::waitSlow(uint32_t now) {
+    if (int32_t(now-begun_)>=int32_t(SlowWaitMs)) return false;
+    deadline_=now+recordMs()+2000;
+    return true;
 }
 int16_t AutoSetup::levelOf(const SignalBand &band) { return int16_t(std::clamp((int(band.low)+band.high)/2,-127,126)); }
 } // namespace openosc::scope

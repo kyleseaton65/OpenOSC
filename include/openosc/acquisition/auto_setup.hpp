@@ -17,6 +17,18 @@ public:
     const ScopeRequest &original() const { return original_; }
 private:
     static constexpr uint64_t SurveyTimebaseNs = 1000000;
+    // AG build: a level that switches slower than the trial records (a 12 V output on for seconds,
+    // off for seconds) shows each record flat, at one level or the other. A flat source waits up to
+    // SlowWaitMs from the start for the other level; two flat levels SlowStepMillivolts or more apart
+    // are such a switch: ranges for both, the trigger between them and a rolling SlowTimebaseNs.
+    static constexpr uint32_t SlowWaitMs = 8000;
+    static constexpr double SlowStepMillivolts = 2000, SlowFlatMillivolts = 1000;
+    static constexpr uint64_t SlowTimebaseNs = 1000000000;
+    bool slowSwitch(const FrameView &frame, const SignalSummary (&summaries)[2]);
+    bool waitSlow(uint32_t now);
+    uint32_t begun_ = 0;
+    double slowLow_ = 0, slowHigh_ = 0;
+    bool slowSeen_ = false;
     static bool atNoiseFloor(const SignalSummary &summary, const ChannelMetadata &channel);
     bool vertical(const FrameView &frame,SignalSummary (&summary)[2],uint8_t &usable);
     // Edges of a channel within its band, and the period most of them agree on (if any).

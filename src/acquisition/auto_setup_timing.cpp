@@ -83,6 +83,8 @@ bool AutoSetup::timing(const SignalBand &band,const Periodicity &raw,double samp
         verified_=true;
         if (std::abs(level-trial_.trigger.level)>std::max(2,(band.high-band.low)/8)) { trial_.trigger.level=level; return changed(now); }
     }
+    // A flat level: perhaps one half of a slow switch (slowSwitch), so not yet a DC level.
+    if (raw.edges<2 && band.high-band.low<4 && waitSlow(now)) return false;
     complete();
     return true;
 }
