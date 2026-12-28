@@ -609,7 +609,7 @@ private:
     bool restoreAuto();
     void serviceInstruments(uint32_t now);
     void queuePlotSave(uint32_t now);
-    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, AgChoice, Ag, AgSensor, AgHookup, AgSimulation, AgSensorSim, AgPulse, AgGps };
+    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, AgChoice, Ag, AgSensor, AgHookup, AgSimulation, AgSensorSim, AgPulse, AgGps, AgNmea };
     Panel panel_ = Panel::None;
     // AG tools (ag_keys.cpp): MENU on the Scope or the Generator first offers AG tools, the instrument's own
     // menu, or its settings back to the defaults (agChoiceRow_: the row last taken, per instrument).
@@ -629,7 +629,7 @@ private:
     void openAgSimulation(unsigned row = 0);
     void openAgGps(unsigned row = 0);
     void agGpsKeys(uint32_t keys, uint32_t now);
-    enum class AgTest : uint8_t { Can250k, Can500k, Sensor, SweepSim, Sweep10V, Switch12V, Pulses, Gps, Steady12V } agTest_ = AgTest::Can250k; // The hookup screen's test.
+    enum class AgTest : uint8_t { Can250k, Can500k, Sensor, SweepSim, Sweep10V, Switch12V, Pulses, Gps, Steady12V, Nmea } agTest_ = AgTest::Can250k; // The hookup screen's test.
     void openAgHookup(AgTest test);
     // AG simulations on GEN: the table, the AG I/O board's Direct or Amp x2.5 path, output on.
     enum class AgWave : uint8_t { Sweep5V, Sweep10V, CalibrationSteps, Switch12V, Pulses, Steady12V };
@@ -643,6 +643,18 @@ private:
     ui::AgPulseSetup agPulse_;
     uint8_t agGpsSpeed_ = 4, agGpsHeading_ = 0;
     bool applyAgSetup(const ag::PresetSetup &setup, uint32_t now);
+    // NMEA GPS on the scope: its menu, and the baud rate measured on live records (feedDecoder gives them to
+    // the decoder's own search) until one is sure, then the setup for it.
+    void agNmeaKeys(uint32_t keys, uint32_t now);
+    void startAgNmea(uint32_t now);
+    bool agBaudTake(scope::FrameLease &frame); // A record while measuring: true when it is not for the decoder.
+    void agBaudPoll(uint32_t now);
+    ag::NmeaPort agNmea_;
+    struct AgBaud {
+        static constexpr uint32_t WaitMs = 12000;
+        bool on = false, searching = false, seen = false;
+        uint32_t began = 0, sequence = 0, hash = 0;
+    } agBaud_;
     ag::Supply agSupply_ = ag::Supply::V5;
     unsigned agScroll_ = 0; // The instructions page: lines scrolled down.
     ag::SensorType agType_ = ag::SensorType::Sweep;

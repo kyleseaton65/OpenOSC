@@ -86,13 +86,14 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     if (outcome != Outcome::Activate && outcome != Outcome::Open) { view_.properties(menu, navigator_); return; }
     const unsigned row = navigator_.row();
     if (row == Menu::SensorTest) { openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_)); return; }
+    if (row == Menu::NmeaGps) { openPanel(Panel::AgNmea, ui::AgNmeaMenu(agNmea_)); return; }
     if (row == Menu::Can250k || row == Menu::Can500k) { openAgHookup(row == Menu::Can250k ? AgTest::Can250k : AgTest::Can500k); return; }
     closePanel();
     // With the guide lines on, F4 steps the cursors: Analyze is reached from here too.
     if (row == Menu::AnalyzeMenu) openAnalyze(0);
 }
 // The instructions page of a test (its written steps, in place of a menu).
-static ui::AgInstructions instructionsOf(unsigned test, ag::Supply supply, ag::SensorType type, const ui::AgPulseSetup &pulse) {
+static ui::AgInstructions instructionsOf(unsigned test, ag::Supply supply, ag::SensorType type, const ui::AgPulseSetup &pulse, const ag::NmeaPort &nmea) {
     switch (test) {
     case 0: return ui::AgInstructions::can(250000);
     case 1: return ui::AgInstructions::can(500000);
@@ -102,6 +103,7 @@ static ui::AgInstructions instructionsOf(unsigned test, ag::Supply supply, ag::S
     case 6: return ui::AgInstructions::pulses(pulse);
     case 7: return ui::AgInstructions::gps();
     case 8: return ui::AgInstructions::steady12V();
+    case 9: return ui::AgInstructions::nmea(nmea);
     default: return ui::AgInstructions::sensor(supply, type);
     }
 }
@@ -110,7 +112,7 @@ void ApplicationController::openAgHookup(AgTest test) {
     panel_ = Panel::AgHookup;
     agScroll_ = 0; // From the top.
     if (uiReady_) {
-        const auto page = instructionsOf(unsigned(test), agSupply_, agType_, agPulse_);
+        const auto page = instructionsOf(unsigned(test), agSupply_, agType_, agPulse_, agNmea_);
         agScroll_ = view_.textPage(page.title(), page.body(), agScroll_);
     }
 }
@@ -124,6 +126,7 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
         else if (agTest_ == AgTest::Switch12V) openAgSimulation(ui::AgSimulationMenu::Switch12V);
         else if (agTest_ == AgTest::Steady12V) openAgSimulation(ui::AgSimulationMenu::Steady12V);
         else if (agTest_ == AgTest::Pulses) { const ui::AgPulseMenu menu(agPulse_, agPulseRunning()); openPanel(Panel::AgPulse, menu, menu.startRow()); }
+        else if (agTest_ == AgTest::Nmea) openPanel(Panel::AgNmea, ui::AgNmeaMenu(agNmea_), ui::AgNmeaMenu::Start);
         else if (agTest_ == AgTest::Gps) openAgGps(ui::AgGpsMenu::Hookup);
         else openAgMenu(agTest_ == AgTest::Can250k ? ui::AgMenu::Can250k : ui::AgMenu::Can500k);
         return;
@@ -132,7 +135,7 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
         if (keys & Keypad::Up) { if (agScroll_) --agScroll_; }
         else if (keys & Keypad::Down) ++agScroll_;
         else return;
-        const auto page = instructionsOf(unsigned(agTest_), agSupply_, agType_, agPulse_);
+        const auto page = instructionsOf(unsigned(agTest_), agSupply_, agType_, agPulse_, agNmea_);
         agScroll_ = view_.textPage(page.title(), page.body(), agScroll_);
         return;
     }
@@ -143,6 +146,7 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
     if (agTest_ == AgTest::Switch12V) { startAgWave(AgWave::Switch12V, now); return; }
     if (agTest_ == AgTest::Steady12V) { startAgWave(AgWave::Steady12V, now); return; }
     if (agTest_ == AgTest::Pulses) { startAgWave(AgWave::Pulses, now); return; }
+    if (agTest_ == AgTest::Nmea) { startAgNmea(now); return; }
     if (agTest_ == AgTest::Sensor) applyAgSetup(ag::sensorSetup(agSupply_, agType_, data_.scopeRequest(), prefs_.scope.decoder), now);
     else applyAgSetup(ag::canSetup(agTest_ == AgTest::Can250k ? 250000 : 500000, data_.scopeRequest(), prefs_.scope.decoder), now);
 }
@@ -155,6 +159,57 @@ void ApplicationController::agSensorKeys(uint32_t keys, uint32_t now) {
     if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::SensorTest); return; }
     if (outcome != Outcome::Activate || navigator_.row() != ui::AgSensorMenu::Start) { view_.properties(menu, navigator_); return; }
     openAgHookup(AgTest::Sensor);
+}
+void ApplicationController::agNmeaKeys(uint32_t keys, uint32_t) {
+    if (!keys) return;
+    using Outcome = ui::PropertyNavigator::Outcome;
+    ui::AgNmeaMenu menu(agNmea_);
+    const auto outcome = navigator_.keys(keys, menu);
+    agNmea_ = menu.port();
+    if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::NmeaGps); return; }
+    if (outcome != Outcome::Activate || navigator_.row() != ui::AgNmeaMenu::Start) { view_.properties(menu, navigator_); return; }
+    openAgHookup(AgTest::Nmea);
+}
+void ApplicationController::startAgNmea(uint32_t now) {
+    agBaud_ = {};
+    if (data_.scopeHeld()) { view_.notify(Tooltip::Unavailable, "The scope is on HOLD: press HOLD to run, then start again", now); return; }
+    if (!applyAgSetup(ag::nmeaSetup(agNmea_, data_.scopeRequest(), prefs_.scope.decoder), now) || agNmea_.baud) return;
+    agBaud_.on = true; agBaud_.began = now; agBaud_.hash = prefs_.scope.decoder.hash();
+}
+bool ApplicationController::agBaudTake(scope::FrameLease &frame) {
+    const auto &m = frame.view().metadata();
+    if (prefs_.scope.decoder.hash() != agBaud_.hash) return false; // Settings changed: agBaudPoll ends it.
+    if (agBaud_.searching || m.timebaseNs != ag::NmeaPort::DetectTimebaseNs || (agBaud_.seen && m.sequence == agBaud_.sequence)) return true;
+    agBaud_.sequence = m.sequence;
+    if (decoder_.searchBaud(frame)) agBaud_.searching = agBaud_.seen = true;
+    return true;
+}
+// Out of line: its presets stay out of the display pass's frame.
+[[gnu::noinline]] void ApplicationController::agBaudPoll(uint32_t now) {
+    using State = decoding::DecodeJob::BaudSearch::State;
+    // The decoder went off or was set by hand, or the time base was changed: that wins.
+    if (!prefs_.scope.decoder.enabled || prefs_.scope.decoder.hash() != agBaud_.hash ||
+        data_.scopeRequest().timebaseNs != ag::NmeaPort::DetectTimebaseNs) { agBaud_ = {}; return; }
+    if (agBaud_.searching) {
+        const auto state = decoder_.baudSearch().state;
+        if (state == State::Running) return;
+        agBaud_.searching = false;
+        if (state == State::Done && baudHintReady()) {
+            auto port = agNmea_; // The menu keeps Auto detect.
+            port.baud = ag::standardBaud(decoder_.baudSearch().hint.baud);
+            agBaud_ = {};
+            if (!applyAgSetup(ag::nmeaSetup(port, data_.scopeRequest(), prefs_.scope.decoder), now)) return;
+            char text[48];
+            std::snprintf(text, sizeof text, "GPS found at %lu baud", (unsigned long)port.baud);
+            view_.notify(Tooltip::Done, text, now);
+            return;
+        }
+    }
+    if (uint32_t(now - agBaud_.began) < AgBaud::WaitMs) return;
+    const bool seen = agBaud_.seen;
+    agBaud_ = {};
+    view_.notify(Tooltip::Unavailable, seen ? "Data seen, but no sure baud rate: check the parity, data bits and signal type"
+                                            : "No GPS data on CH1: check the hookup and the signal type", now);
 }
 bool ApplicationController::applyAgSetup(const ag::PresetSetup &preset, uint32_t now) {
     if (state_.mode != MeasurementMode::Oscilloscope) return false;
@@ -211,7 +266,7 @@ void ApplicationController::openAgSimulation(unsigned row) {
 }
 void ApplicationController::openAgGps(unsigned row) {
     const bool on = agIo_.flags & companion::AgNmea;
-    openPanel(Panel::AgGps, ui::AgGpsMenu(on, agIo_.baud, agIo_.rate, agGpsSpeed_, agGpsHeading_, companion::link().agIoState()), row);
+    openPanel(Panel::AgGps, ui::AgGpsMenu(on, agIo_.baud, agIo_.rate, agIo_.fix, agGpsSpeed_, agGpsHeading_, companion::link().agIoState()), row);
 }
 // The AG I/O board's outputs to the Wireless Module, waking it first when it is off.
 void ApplicationController::sendAgIo(uint32_t now) {
@@ -288,20 +343,20 @@ void ApplicationController::agGpsKeys(uint32_t keys, uint32_t now) {
     if (!keys) return;
     using Outcome = ui::PropertyNavigator::Outcome;
     const bool wasOn = agIo_.flags & companion::AgNmea;
-    ui::AgGpsMenu menu(wasOn, agIo_.baud, agIo_.rate, agGpsSpeed_, agGpsHeading_, companion::link().agIoState());
+    ui::AgGpsMenu menu(wasOn, agIo_.baud, agIo_.rate, agIo_.fix, agGpsSpeed_, agGpsHeading_, companion::link().agIoState());
     const auto outcome = navigator_.keys(keys, menu);
-    const bool changed = menu.on() != wasOn || menu.baud() != agIo_.baud || menu.rate() != agIo_.rate ||
+    const bool changed = menu.on() != wasOn || menu.baud() != agIo_.baud || menu.rate() != agIo_.rate || menu.fix() != agIo_.fix ||
                          menu.speed() != agGpsSpeed_ || menu.heading() != agGpsHeading_;
     if (changed) {
         agIo_.flags = uint8_t(menu.on() ? (agIo_.flags | companion::AgNmea) : (agIo_.flags & ~companion::AgNmea));
-        agIo_.baud = uint8_t(menu.baud()); agIo_.rate = uint8_t(menu.rate());
+        agIo_.baud = uint8_t(menu.baud()); agIo_.rate = uint8_t(menu.rate()); agIo_.fix = uint8_t(menu.fix());
         agGpsSpeed_ = uint8_t(menu.speed()); agGpsHeading_ = uint8_t(menu.heading());
         sendAgIo(now);
         if (menu.on() != wasOn) view_.notify(Tooltip::Done, menu.on() ? "GPS output ON (RS-232)" : "GPS output off", now);
     }
     if (outcome == Outcome::Back) { openAgSimulation(ui::AgSimulationMenu::Gps); return; }
     if (outcome == Outcome::Activate && navigator_.row() == ui::AgGpsMenu::Hookup) { openAgHookup(AgTest::Gps); return; }
-    ui::AgGpsMenu shown(agIo_.flags & companion::AgNmea, agIo_.baud, agIo_.rate, agGpsSpeed_, agGpsHeading_, companion::link().agIoState());
+    ui::AgGpsMenu shown(agIo_.flags & companion::AgNmea, agIo_.baud, agIo_.rate, agIo_.fix, agGpsSpeed_, agGpsHeading_, companion::link().agIoState());
     view_.properties(shown, navigator_);
 }
 

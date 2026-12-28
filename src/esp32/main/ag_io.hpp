@@ -47,7 +47,7 @@ public:
             latitude_ = next.latitudeE7 / 1e7;
             longitude_ = next.longitudeE7 / 1e7;
         }
-        if (nmea && !(wanted_.flags & AgNmea)) { seconds_ = utc ? double(utc % 86400u) : 12 * 3600.0; nextAt_ = 0; }
+        if (nmea && !(wanted_.flags & AgNmea)) { clock_ = 0; nextAt_ = 0; }
         wanted_ = next;
         return true;
 #else
@@ -70,13 +70,25 @@ public:
         while (uart_read_bytes(Port, sink, sizeof sink, 0) > 0) {}
         if (!(wanted_.flags & AgNmea)) return;
         const uint32_t period = 1000u / AgNmeaRates[wanted_.rate];
-        if (nextAt_ && int32_t(now - nextAt_) < 0) return;
-        const double step = nextAt_ ? (now - nextAt_ + period) / 1000.0 : 0;
-        nextAt_ = now + period;
-        if (utc) seconds_ = double(utc % 86400u) + (now % 1000u) / 1000.0;
-        else seconds_ = std::fmod(seconds_ + step, 86400.0);
-        advance(step);
-        sentences(utc);
+        if (!clock_) { // The first sentences: the module's clock where it is set, else noon on 2026-01-01.
+            clock_ = uint64_t(utc ? utc : 1767268800u) * 100;
+            nextAt_ = now + period;
+        } else {
+            if (int32_t(now - nextAt_) < 0) return;
+            // Whole periods, as a receiver's epochs: the sentences' time never repeats, slips or goes back.
+            const uint32_t periods = (now - nextAt_) / period + 1;
+            nextAt_ += periods * period;
+            clock_ += uint64_t(periods) * (period / 10);
+            advance(periods * period / 1000.0);
+            // The module's clock was set or corrected meanwhile (it counts whole seconds): taken over once.
+            const int64_t off = utc ? int64_t(uint64_t(utc) * 100) - int64_t(clock_) : 0;
+            if (off > 200 || off < -300) clock_ = uint64_t(utc) * 100;
+            clock_ = (clock_ + period / 10 - 1) / (period / 10) * (period / 10); // On the rate's grid (a rate just changed).
+        }
+        // A baud rate too slow for the update rate skips whole updates; a full port would hold up the module.
+        size_t room = 0;
+        if (uart_get_tx_buffer_free_size(Port, &room) != ESP_OK || room < 700) return;
+        sentences();
 #else
         (void)now; (void)utc;
 #endif
@@ -128,11 +140,12 @@ private:
         const int n = std::snprintf(line, sizeof line, "$%s*%02X\r\n", body, sum);
         if (n > 0) uart_write_bytes(Port, line, size_t(n) < sizeof line ? n : sizeof line - 1);
     }
-    void sentences(uint32_t utc) {
-        const unsigned whole = unsigned(seconds_);
-        const unsigned hh = whole / 3600, mm = whole / 60 % 60, ss = whole % 60, cs = unsigned((seconds_ - whole) * 100) % 100;
+    void sentences() {
+        const uint32_t utc = uint32_t(clock_ / 100);
+        const unsigned whole = utc % 86400u;
+        const unsigned hh = whole / 3600, mm = whole / 60 % 60, ss = whole % 60, cs = unsigned(clock_ % 100);
         unsigned day = 1, month = 1, year = 26;
-        if (utc) { // Civil date from the module's clock (days since 1970-01-01).
+        { // Civil date (days since 1970-01-01).
             int z = int(utc / 86400) + 719468, era = z / 146097, doe = z - era * 146097;
             int yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
             int mp = (5 * doy + 2) / 153;
@@ -140,20 +153,26 @@ private:
             month = unsigned(mp < 10 ? mp + 3 : mp - 9);
             year = unsigned((yoe + era * 400 + (month <= 2)) % 100);
         }
-        char lat[20], lon[20], body[100];
+        char lat[20], lon[20], body[112];
         angle(lat, sizeof lat, latitude_, true);
         angle(lon, sizeof lon, longitude_, false);
         const double kmh = wanted_.speedDeciKmh / 10.0, knots = kmh / 1.852, course = wanted_.headingDeci / 10.0;
-        std::snprintf(body, sizeof body, "GPGGA,%02u%02u%02u.%02u,%s,%s,1,10,0.9,250.0,M,-30.0,M,,", hh, mm, ss, cs, lat, lon);
+        // A corrected fix also has the age of its corrections and a reference station; RMC and VTG say D.
+        const unsigned quality = AgNmeaFixes[wanted_.fix].quality;
+        const bool corrected = quality > 1;
+        const char mode = corrected ? 'D' : 'A';
+        std::snprintf(body, sizeof body, "GPGGA,%02u%02u%02u.%02u,%s,%s,%u,%s,250.0,M,-30.0,M,%s", hh, mm, ss, cs, lat, lon, quality,
+                      corrected ? "12,0.7" : "10,0.9", corrected ? "1.0,0120" : ",");
         send(body);
-        std::snprintf(body, sizeof body, "GPRMC,%02u%02u%02u.%02u,A,%s,%s,%.2f,%.1f,%02u%02u%02u,,,A", hh, mm, ss, cs, lat, lon,
-                      knots, course, day, month, year);
+        std::snprintf(body, sizeof body, "GPRMC,%02u%02u%02u.%02u,A,%s,%s,%.2f,%.1f,%02u%02u%02u,,,%c", hh, mm, ss, cs, lat, lon,
+                      knots, course, day, month, year, mode);
         send(body);
-        std::snprintf(body, sizeof body, "GPVTG,%.1f,T,,M,%.2f,N,%.2f,K,A", course, knots, kmh);
+        std::snprintf(body, sizeof body, "GPVTG,%.1f,T,,M,%.2f,N,%.2f,K,%c", course, knots, kmh, mode);
         send(body);
     }
     bool open_ = false;
-    double latitude_ = 45.0, longitude_ = -93.0, seconds_ = 12 * 3600.0;
+    double latitude_ = 45.0, longitude_ = -93.0;
+    uint64_t clock_ = 0; // The simulated receiver's UTC, 0.01 s since 1970; 0: not started.
     uint32_t nextAt_ = 0;
 #endif
     AgIoRequest wanted_{};

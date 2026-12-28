@@ -25,15 +25,60 @@ private:
 // MENU > AG tools on the Scope.
 class AgMenu final : public PropertyList {
 public:
-    enum Row : unsigned { SensorTest, Can250k, Can500k, AnalyzeMenu, Count };
+    enum Row : unsigned { SensorTest, Can250k, Can500k, NmeaGps, AnalyzeMenu, Count };
     const char *title() const override { return "AG SCOPE TOOLS"; }
     unsigned count() const override { return Count; }
-    PropertyKind kind(unsigned row) const override { return row == SensorTest || row == AnalyzeMenu ? PropertyKind::Page : PropertyKind::Action; }
+    PropertyKind kind(unsigned row) const override { return row == SensorTest || row == NmeaGps || row == AnalyzeMenu ? PropertyKind::Page : PropertyKind::Action; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"Sensor test", "CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "Analyze / Display menu"};
+        static constexpr const char *names[] = {"Sensor test", "CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "NMEA GPS (serial)", "Analyze / Display menu"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
+};
+// AG scope tools > NMEA GPS: the port's settings, then Start.
+class AgNmeaMenu final : public PropertyList {
+public:
+    enum Row : unsigned { Baud, DataBits, Parity, StopBits, Signal, Start, Count };
+    explicit AgNmeaMenu(const ag::NmeaPort &port) : port_(port) {}
+    const char *title() const override { return "NMEA GPS (SERIAL)"; }
+    unsigned count() const override { return Count; }
+    PropertyKind kind(unsigned row) const override { return row == Start ? PropertyKind::Action : PropertyKind::Choice; }
+    void name(unsigned row, char *output, size_t capacity) const override {
+        static constexpr const char *names[] = {"Baud rate", "Data bits", "Parity", "Stop bits", "Signal", "Start"};
+        if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
+    }
+    void value(unsigned row, char *output, size_t capacity) const override { optionName(row, option(row), output, capacity); }
+    unsigned options(unsigned row) const override {
+        return row == Baud ? sizeof Bauds / sizeof *Bauds : row == Parity ? 3 : row == DataBits || row == StopBits || row == Signal ? 2 : 0;
+    }
+    unsigned option(unsigned row) const override {
+        if (row == Baud) { for (unsigned i = 0; i < options(Baud); ++i) if (Bauds[i] == port_.baud) return i; return 0; }
+        return row == DataBits ? port_.dataBits == 7 : row == Parity ? port_.parity : row == StopBits ? port_.stopHalfBits == 4 : row == Signal ? port_.ttl : 0;
+    }
+    void optionName(unsigned row, unsigned i, char *output, size_t capacity) const override {
+        if (!capacity) return;
+        output[0] = 0;
+        if (i >= options(row)) return;
+        if (row == Baud && Bauds[i]) std::snprintf(output, capacity, "%lu", (unsigned long)Bauds[i]);
+        else if (row == Baud) std::snprintf(output, capacity, "Auto detect");
+        else if (row == DataBits) std::snprintf(output, capacity, "%s", i ? "7" : "8");
+        else if (row == Parity) std::snprintf(output, capacity, "%s", i == 0 ? "None" : i == 1 ? "Even" : "Odd");
+        else if (row == StopBits) std::snprintf(output, capacity, "%s", i ? "2" : "1");
+        else std::snprintf(output, capacity, "%s", i ? "TTL 3.3 / 5 V" : "RS-232");
+    }
+    bool choose(unsigned row, unsigned i) override {
+        if (i >= options(row)) return false;
+        if (row == Baud) port_.baud = Bauds[i];
+        else if (row == DataBits) port_.dataBits = i ? 7 : 8;
+        else if (row == Parity) port_.parity = uint8_t(i);
+        else if (row == StopBits) port_.stopHalfBits = i ? 4 : 2;
+        else port_.ttl = i;
+        return true;
+    }
+    const ag::NmeaPort &port() const { return port_; }
+private:
+    static constexpr uint32_t Bauds[] = {0, 4800, 9600, 19200, 38400, 57600, 115200};
+    ag::NmeaPort port_;
 };
 // The AG I/O board's state for a menu's notice line.
 inline const char *agBoardNotice(companion::Link::AgIoState state, bool amp) {
@@ -241,27 +286,28 @@ inline constexpr const char *AgGpsHeadings[] = {"N (0)", "NE (45)", "E (90)", "S
 inline constexpr unsigned AgGpsHeadingCount = 8;
 class AgGpsMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Output, Baud, Rate, Speed, Heading, Hookup, Count };
-    AgGpsMenu(bool on, unsigned baud, unsigned rate, unsigned speed, unsigned heading, companion::Link::AgIoState state)
-        : on_(on), baud_(baud), rate_(rate), speed_(speed), heading_(heading), state_(state) {}
+    enum Row : unsigned { Output, Baud, Rate, Fix, Speed, Heading, Hookup, Count };
+    AgGpsMenu(bool on, unsigned baud, unsigned rate, unsigned fix, unsigned speed, unsigned heading, companion::Link::AgIoState state)
+        : on_(on), baud_(baud), rate_(rate), fix_(fix), speed_(speed), heading_(heading), state_(state) {}
     const char *title() const override { return "GPS (NMEA) OUTPUT"; }
     const char *notice() const override {
+        if (on_ && fix_ && state_ == companion::Link::AgIoState::Refused) return "Refused: update the module app, or pick GPS (1)";
         return state_ == companion::Link::AgIoState::Refused || state_ == companion::Link::AgIoState::Sending ? agBoardNotice(state_, false)
              : on_ && state_ == companion::Link::AgIoState::On ? "Sending GGA, RMC, VTG on RS-232" : nullptr;
     }
     unsigned count() const override { return Count; }
     PropertyKind kind(unsigned row) const override { return row == Hookup ? PropertyKind::Action : PropertyKind::Choice; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"Output", "Baud rate", "Update rate", "Speed", "Heading", "Hookup instructions"};
+        static constexpr const char *names[] = {"Output", "Baud rate", "Update rate", "Fix type", "Speed", "Heading", "Hookup instructions"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned row, char *output, size_t capacity) const override { optionName(row, option(row), output, capacity); }
     unsigned options(unsigned row) const override {
-        return row == Output ? 2 : row == Baud ? companion::AgNmeaBaudCount : row == Rate ? companion::AgNmeaRateCount
+        return row == Output ? 2 : row == Baud ? companion::AgNmeaBaudCount : row == Rate ? companion::AgNmeaRateCount : row == Fix ? companion::AgNmeaFixCount
              : row == Speed ? AgGpsSpeedCount : row == Heading ? AgGpsHeadingCount : 0;
     }
     unsigned option(unsigned row) const override {
-        return row == Output ? unsigned(on_) : row == Baud ? baud_ : row == Rate ? rate_ : row == Speed ? speed_ : row == Heading ? heading_ : 0;
+        return row == Output ? unsigned(on_) : row == Baud ? baud_ : row == Rate ? rate_ : row == Fix ? fix_ : row == Speed ? speed_ : row == Heading ? heading_ : 0;
     }
     void optionName(unsigned row, unsigned i, char *output, size_t capacity) const override {
         if (!capacity) return;
@@ -269,6 +315,7 @@ public:
         if (row == Output) std::snprintf(output, capacity, "%s", i ? "On" : "Off");
         else if (row == Baud && i < companion::AgNmeaBaudCount) std::snprintf(output, capacity, "%lu", (unsigned long)companion::AgNmeaBauds[i]);
         else if (row == Rate && i < companion::AgNmeaRateCount) std::snprintf(output, capacity, "%u Hz", unsigned(companion::AgNmeaRates[i]));
+        else if (row == Fix && i < companion::AgNmeaFixCount) std::snprintf(output, capacity, "%s", companion::AgNmeaFixes[i].name);
         else if (row == Speed && i < AgGpsSpeedCount) {
             const unsigned d = AgGpsSpeedDeciKmh[i], mph = (d * 6214u + 50000u) / 100000u; // Tenths of mph.
             std::snprintf(output, capacity, "%u km/h (%u.%u mph)", d / 10, mph / 10, mph % 10);
@@ -276,18 +323,19 @@ public:
     }
     bool choose(unsigned row, unsigned i) override {
         if (i >= options(row)) return false;
-        if (row == Output) on_ = i; else if (row == Baud) baud_ = i; else if (row == Rate) rate_ = i;
+        if (row == Output) on_ = i; else if (row == Baud) baud_ = i; else if (row == Rate) rate_ = i; else if (row == Fix) fix_ = i;
         else if (row == Speed) speed_ = i; else if (row == Heading) heading_ = i; else return false;
         return true;
     }
     bool on() const { return on_; }
     unsigned baud() const { return baud_; }
     unsigned rate() const { return rate_; }
+    unsigned fix() const { return fix_; }
     unsigned speed() const { return speed_; }
     unsigned heading() const { return heading_; }
 private:
     bool on_;
-    unsigned baud_, rate_, speed_, heading_;
+    unsigned baud_, rate_, fix_, speed_, heading_;
     companion::Link::AgIoState state_;
 };
 // AG > Sensor test: the supply and the sensor type, then Start.
@@ -461,8 +509,23 @@ public:
                   "signal ground (DB9 pin 5). Pin 4 (RX232) goes to the display's transmit line (DB9 pin 3) if it has "
                   "one.\n\n"
                   "Match the baud rate to the display's GPS port setting, usually 4800, 19200 or 38400. The position "
-                  "starts at 45 N 93 W and moves at the speed and heading you choose.\n\n"
+                  "starts at 45 N 93 W and moves at the speed and heading you choose. If the display wants a corrected "
+                  "signal, set Fix type to DGPS or RTK.\n\n"
                   "Press F4 to go back.");
+        return page;
+    }
+    static AgInstructions nmea(const ag::NmeaPort &port) {
+        AgInstructions page("NMEA GPS (SERIAL)");
+        std::snprintf(page.body_, sizeof page.body_,
+                      "Connect the CH1 probe tip to the GPS receiver's transmit (TX) wire. Clip the ground to its signal "
+                      "ground.%s\n\n"
+                      "%s\n\n"
+                      "Each sentence gets its own row. UP and DOWN choose one, and MENU shows all of it. The screen updates "
+                      "when a new burst of data arrives.\n\n"
+                      "Press MENU to set up the scope, or F4 to go back.",
+                      port.ttl ? "" : " On a DB9 plug, ground is pin 5 and TX is pin 2 or 3.",
+                      port.baud ? "If the text is jumbled, go back and try another baud rate, or Auto detect."
+                                : "The meter measures the baud rate first, which can take a few seconds.");
         return page;
     }
     const char *title() const { return title_; }

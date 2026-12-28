@@ -325,6 +325,7 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
     case Panel::AgSensor: agSensorKeys(keys, now); break;
     case Panel::AgHookup: agHookupKeys(keys, now); break;
     case Panel::AgSimulation: agSimulationKeys(keys, now); break;
+    case Panel::AgNmea: agNmeaKeys(keys, now); break;
     case Panel::AgSensorSim: agSensorSimKeys(keys, now); break;
     case Panel::AgPulse: agPulseKeys(keys, now); break;
     case Panel::AgGps: agGpsKeys(keys, now); break;

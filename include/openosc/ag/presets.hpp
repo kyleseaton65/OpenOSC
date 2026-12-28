@@ -99,6 +99,63 @@ inline PresetSetup canSetup(uint32_t bitrate, const ScopeRequest &current, const
     return s;
 }
 
+// NMEA GPS: CH1 on a receiver's serial output, decoded as text, a row a sentence.
+struct NmeaPort {
+    uint32_t baud = 0;        // 0: measured (the detecting record), then set.
+    uint8_t dataBits = 8, parity = 0, stopHalfBits = 2; // As decoding::UartSettings.
+    bool ttl = false;         // 0..3.3 / 5 V logic, idle high, else RS-232 (idle negative).
+    static constexpr uint64_t DetectTimebaseNs = 5000000; // 24 characters at 4800 baud, 5 points a bit at 115200.
+    unsigned bits() const { return 1u + dataBits + (parity ? 1 : 0) + stopHalfBits / 2u; }
+};
+// Triggered where a burst starts: the end of an idle longer than any run of 1 bits. 300 characters fit
+// (GGA, RMC and VTG are about 200), at a dozen points a bit. Normal: a burst stays until the next one.
+inline PresetSetup nmeaSetup(const NmeaPort &port, const ScopeRequest &current, const decoding::Settings &decoder) {
+    PresetSetup s;
+    s.scope = current; s.decoder = decoder;
+    auto &f = s.scope.frontend;
+    auto &t = s.scope.trigger;
+    f.enabled[0] = true; f.enabled[1] = false;
+    f.coupling[0] = scope::Coupling::Dc;
+    f.range[0] = rangeFor(port.ttl ? 1000 : 5000, s.scope, 0);
+    f.position[0] = port.ttl ? positionAbove(1) : 80;
+    s.scope.recordPoints = scope::RecordBudget::Default;
+    const bool detect = !port.baud;
+    const uint32_t baud = detect ? 4800 : port.baud;
+    if (detect) s.scope.timebaseNs = NmeaPort::DetectTimebaseNs;
+    else {
+        const uint64_t perDivision = uint64_t(300) * port.bits() * 1000000000ULL / baud / 9;
+        s.scope.timebaseNs = scope::Timebases::nearest(double(perDivision));
+        if (s.scope.timebaseNs < perDivision) s.scope.timebaseNs = scope::Timebases::step(s.scope.timebaseNs, 1);
+    }
+    t.type = scope::TriggerType::Width;
+    t.condition = scope::TriggerCondition::Greater;
+    t.minimumNs = detect ? 3000000 : uint32_t(30ULL * 1000000000ULL / baud); // Detecting: over a character at 4800 baud.
+    t.channel = scope::Channel::Ch1;
+    t.reject = true;
+    t.edge = port.ttl ? scope::Edge::Rising : scope::Edge::Falling; // The idle pulse's first edge.
+    t.mode = scope::TriggerMode::Normal;
+    t.position = detect ? 60 : 100;
+    s.triggerMillivolts = port.ttl ? 1500 : 0;
+    s.decoder.enabled = 1;
+    s.decoder.protocol = port.ttl ? decoding::Protocol::Uart : decoding::Protocol::Rs232;
+    s.decoder.view = decoding::View::Table;
+    s.decoder.channel = 0;
+    s.decoder.hysteresis = decoding::Hysteresis::Auto;
+    s.decoder.minPulseNs = 0;
+    s.decoder.thresholdMv[0] = 1500;
+    auto &u = s.decoder.uart;
+    u.baud = baud; u.dataBits = port.dataBits; u.parity = port.parity; u.stopHalfBits = port.stopHalfBits;
+    u.msbFirst = 0; u.inverted = 0; u.ascii = 1; u.rs232ThresholdMv = 0;
+    s.hint = detect ? "GPS: measuring the baud rate..." : "CH1 = GPS TX, ground clip to GPS ground";
+    return s;
+}
+// A measured rate as the standard one within 4 % of it, else as measured.
+inline uint32_t standardBaud(uint32_t measured) {
+    for (uint32_t b : {2400u, 4800u, 9600u, 14400u, 19200u, 38400u, 57600u, 115200u, 230400u, 460800u})
+        if (measured > b - b / 25 && measured < b + b / 25) return b;
+    return measured;
+}
+
 // Sensor test: CH1 alone, 0 V a division above the bottom, rolling; guide lines at 10 % and 90 % of the
 // supply (0.5 / 4.5 V on 5 V) and min / max / average readouts. The decoder goes off.
 inline PresetSetup pulseSetup(Supply supply, SensorType type, const ScopeRequest &current, const decoding::Settings &decoder);

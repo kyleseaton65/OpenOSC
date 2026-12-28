@@ -343,6 +343,7 @@ void ApplicationController::feedDecoder() {
     scope::FrameLease frame;
     if (!data_.acquireScope(frame)) return;
     decoderOffered_ = frame.view().metadata().sequence;
+    if (agBaud_.on && agBaudTake(frame)) return;
     decoder_.offer(frame);
 }
 void ApplicationController::noteSkipped() {
@@ -358,6 +359,7 @@ const decoding::ResultSet *ApplicationController::decoderResult() const {
 void ApplicationController::showDecoder(uint32_t now) {
     const auto &settings = prefs_.scope.decoder;
     baudSearchOutcome(now);
+    if (agBaud_.on) agBaudPoll(now);
     if (panel_ == Panel::Decoder && settings.enabled) { // The panel's live values (search progress, result).
         char hint[24];
         baudHintText(hint, sizeof hint);
