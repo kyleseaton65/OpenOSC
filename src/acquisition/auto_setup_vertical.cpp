@@ -86,7 +86,10 @@ bool AutoSetup::vertical(const FrameView &frame,SignalSummary (&summaries)[2],ui
         // on the other channel may show just one plateau, so keep its survey range.
         const bool adjust = c == channel_ || trial_.timebaseNs >= SurveyTimebaseNs;
         if (s.minimum<=-ClippingCode || s.maximum>=ClippingCode) {
-            if (adjust && range+1<VoltageRanges::Count) {
+            if (adjust && range+1==VoltageRanges::Count && !keepOffset_ && position!=CentrePosition) {
+                position=CentrePosition; // An offset set for one level can put the other off the coarsest range.
+                change=true;
+            } else if (adjust && range+1<VoltageRanges::Count) {
                 ++range;
                 // A different range may have a different calibrated ADC zero, and a signal near a
                 // range's top (12 V systems, overshoot) can measure as fitting the finer range it just
@@ -96,16 +99,21 @@ bool AutoSetup::vertical(const FrameView &frame,SignalSummary (&summaries)[2],ui
                 // A clip after a flat record: the other half of a slow pulse train. Climbing a range per
                 // high half would use up the wait, so measure it on the coarsest range and stay there
                 // through the low halves until slowSwitch has both levels (AG build).
-                if (c == channel_ && slowSeen_ && !slowFound_) { range = VoltageRanges::Count-1; slowHold_ = true; }
+                if (c == channel_ && slowSeen_ && !slowFound_) {
+                    range = VoltageRanges::Count-1; slowHold_ = true;
+                    if (!keepOffset_) position = CentrePosition;
+                }
                 change=true;
             } else clipped|=1U<<c;
             continue;
         }
+        // Held for the other level: this one, noisy as it is, must not move the range.
+        if (c == channel_ && slowHold_ && !slowFound_ && flat(s,channel)) continue;
         const double peak=std::max(std::abs(s.minimum-channel.zeroCode),std::abs(s.maximum-channel.zeroCode));
         if (s.maximum-s.minimum<4 && peak<4) {
             // Below 4 codes the signal is under 4 codes' worth: go straight to the range that would
             // show that much within the display's target height, not one step.
-            if (adjust && range > minimumRange_[c] && !(c == channel_ && slowHold_ && !slowFound_)) {
+            if (adjust && range > minimumRange_[c]) {
                 range = std::clamp(rangeFor(4*channel.voltsPerCode*1000), unsigned(minimumRange_[c]), range-1);
                 change = true;
             }
@@ -146,7 +154,9 @@ bool AutoSetup::vertical(const FrameView &frame,SignalSummary (&summaries)[2],ui
         // half a division there). Once centred, a quarter division and an equal range keep it, so
         // the choice does not alternate.
         const bool wasCentred=position!=CentrePosition;
-        const bool level=span<(wasCentred ? .25 : .5)*VoltageRanges::millivolts(centredRange);
+        // The jitter of a steady level, whose rare codes span more than that, is no signal to centre on
+        // either: it would swap ranges until the search ran out (AG build).
+        const bool level=jitter(s) || span<(wasCentred ? .25 : .5)*VoltageRanges::millivolts(centredRange);
         const bool centre=!level && (wasCentred ? centredRange<=zeroRange : centredRange<zeroRange);
         const double extent=centre ? centredExtent : zeroExtent;
         // Hysteresis avoids alternating ranges because of one noisy ADC code: a finer range than the

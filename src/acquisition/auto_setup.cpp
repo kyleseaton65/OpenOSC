@@ -13,6 +13,11 @@ bool AutoSetup::atNoiseFloor(const SignalSummary &s, const ChannelMetadata &chan
            s.rms * s.rms - s.mean * s.mean < FloorCodes * FloorCodes;
 }
 
+bool AutoSetup::flat(const SignalSummary &s, const ChannelMetadata &channel) {
+    return s.valid && ((s.maximum - s.minimum) * channel.voltsPerCode * 1000 < SlowFlatMillivolts ||
+                       s.rms * s.rms - s.mean * s.mean < FlatCodes * FlatCodes);
+}
+
 void AutoSetup::begin(const ScopeRequest &request,unsigned channel,uint32_t now,uint8_t verticalDivisions,bool keepOffset) {
     original_=trial_=request;
     verticalDivisions_ = std::max<uint8_t>(2, verticalDivisions);
@@ -69,6 +74,7 @@ bool AutoSetup::observe(const FrameView &frame,uint32_t now,const CounterSnapsho
             metadata.channels[c].analogPosition!=trial_.frontend.position[c]) return false;
     }
     sequence_=metadata.sequence; hasSequence_=true;
+    if (int32_t(now-begun_)>=int32_t(SlowWaitMs)) slowHold_=false; // No other level came: measure what is there.
     SignalSummary summaries[2]; uint8_t usable=0;
     const bool rangeChanged=vertical(frame,summaries,usable);
     const auto slow=active() ? slowSwitch(frame,summaries) : Slow::None;
@@ -84,6 +90,7 @@ bool AutoSetup::observe(const FrameView &frame,uint32_t now,const CounterSnapsho
     Periodicity periodic[2];
     for (unsigned c=0;c<2;++c) if ((usable&(1U<<c)) && bands[c].valid) {
         periodic[c]=periodicity(frame,Channel(c),bands[c]);
+        if (jitter(summaries[c])) { periodic[c].coherent=false; periodic[c].hertz=0; } // A period by chance.
         periodic[c].noiseFloor = !periodic[c].coherent && atNoiseFloor(summaries[c], metadata.channels[c]);
     }
     // Prefer the trigger channel. Switch away from a flat trace or ADC noise floor
@@ -110,6 +117,9 @@ bool AutoSetup::observe(const FrameView &frame,uint32_t now,const CounterSnapsho
         timing_=true; verified_=false;
         if (trial_.trigger.level!=level || sourceChanged) { trial_.trigger.level=level; return changed(now); }
     }
+    // One level on a settled range: perhaps half of a slow pulse train, so wait for the other one.
+    periodic[channel_].flat=!periodic[channel_].coherent && flat(summaries[channel_],metadata.channels[channel_]);
+    if (periodic[channel_].flat && waitSlow(now)) return false;
     return timing(band,periodic[channel_],metadata.samplesPerSecond.value(),now,counters);
 }
 AutoSetup::Periodicity AutoSetup::periodicity(const FrameView &frame,Channel channel,const SignalBand &band) {
@@ -131,8 +141,8 @@ AutoSetup::Slow AutoSetup::slowSwitch(const FrameView &frame, const SignalSummar
     if (!trial_.frontend.enabled[c] || !s.valid || s.minimum<=-125 || s.maximum>=125) return Slow::None;
     const auto &channel=frame.metadata().channels[c];
     const double millivoltsPerCode=channel.voltsPerCode*1000;
-    if ((s.maximum-s.minimum)*millivoltsPerCode>=SlowFlatMillivolts) return Slow::None; // An edge or a waveform.
-    const double level=((s.maximum+s.minimum)/2.0-channel.zeroCode)*millivoltsPerCode;
+    if (!flat(s,channel)) return Slow::None; // An edge or a waveform.
+    const double level=(s.mean-channel.zeroCode)*millivoltsPerCode;
     if (!slowSeen_) { slowLow_=slowHigh_=level; slowSeen_=true; return Slow::None; }
     slowLow_=std::min(slowLow_,level); slowHigh_=std::max(slowHigh_,level);
     if (slowHigh_-slowLow_<SlowStepMillivolts) return Slow::None;

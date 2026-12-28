@@ -63,14 +63,18 @@ bool AutoSetup::timing(const SignalBand &band,const Periodicity &raw,double samp
     }
     if (frequency>0 && std::isfinite(frequency)) {
         const uint64_t next=timebaseFor(frequency);
+        // A slow pulse train: both levels are known and the trigger is between them, so no more
+        // records, each seconds long, are needed to check them.
+        if (slowFound_ && raw.coherent) { trial_.timebaseNs=next; complete(); return true; }
         if (next!=trial_.timebaseNs) { trial_.timebaseNs=next; verified_=false; return changed(now); }
-    } else if (band.high-band.low>=4 && raw.edges<2 && trial_.timebaseNs<(slowFound_ ? SlowTimebaseNs : 20000000000ULL)) {
+    } else if (!raw.flat && band.high-band.low>=4 && raw.edges<2 && trial_.timebaseNs<(slowFound_ ? SlowTimebaseNs : 20000000000ULL)) {
         // Under two edges in the record: a slower signal, looked for in a ten times longer window.
         // Edges without a period (noise, an aperiodic signal) keep this timebase.
         const uint64_t target=trial_.timebaseNs*10;
         uint64_t next=20000000000ULL;
         for (auto value:Timebases::Values) if (value>=target) { next=value; break; }
         trial_.timebaseNs=next; verified_=false;
+        if (slowFound_ && next>=SlowTimebaseNs) { complete(); return true; } // Rolls there: nothing to capture first.
         return changed(now);
     }
     // Give aliased and slow signals their usual timing trials before rejecting

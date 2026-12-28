@@ -26,6 +26,13 @@ private:
     static constexpr double SlowStepMillivolts = 2000, SlowFlatMillivolts = 1000;
     static constexpr uint64_t SlowTimebaseNs = 1000000000;
     enum class Slow : uint8_t { None, Wider, Done };
+    // One level: its span under SlowFlatMillivolts, or no more than the ADC's own jitter. The extremes
+    // alone do not tell: a steady input's rare codes reach 11 apart (2 V at 5 V/div, 4 V at 10 V/div).
+    static constexpr double FlatCodes = 1.5; // Standard deviation.
+    static bool flat(const SignalSummary &s, const ChannelMetadata &channel);
+    // No more than a steady level's jitter: nothing to centre on or to take a period from.
+    static constexpr double JitterCodes = .8; // Standard deviation; a steady input measures about .55.
+    static bool jitter(const SignalSummary &s) { return s.rms * s.rms - s.mean * s.mean < JitterCodes * JitterCodes; }
     Slow slowSwitch(const FrameView &frame, const SignalSummary (&summaries)[2]);
     bool waitSlow(uint32_t now);
     uint32_t begun_ = 0;
@@ -34,7 +41,7 @@ private:
     static bool atNoiseFloor(const SignalSummary &summary, const ChannelMetadata &channel);
     bool vertical(const FrameView &frame,SignalSummary (&summary)[2],uint8_t &usable);
     // Edges of a channel within its band, and the period most of them agree on (if any).
-    struct Periodicity { uint32_t edges=0; double hertz=0; bool coherent=false, noiseFloor=false; };
+    struct Periodicity { uint32_t edges=0; double hertz=0; bool coherent=false, noiseFloor=false, flat=false; };
     // Edges without a period from this many on are noise or an aperiodic signal; fewer, a signal
     // slower than the record (EdgeScanner logs a period from every edge after the first). With 2 or
     // more, timing() first waits for FCNT if enabled (aliasing also shows edges without a period).
