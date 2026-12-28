@@ -48,7 +48,7 @@ inline const char *agBoardNotice(companion::Link::AgIoState state, bool amp) {
 // puts it back to Direct.
 class AgSimulationMenu final : public PropertyList {
 public:
-    enum Row : unsigned { SensorSimulation, Switch12V, Steady12V, Pulses, Seed, Flow, Gps, Count };
+    enum Row : unsigned { Pulses, Seed, Flow, SensorSimulation, Gps, Switch12V, Steady12V, Count };
     AgSimulationMenu(bool amp = false, companion::Link::AgIoState state = companion::Link::AgIoState::Off) : amp_(amp), state_(state) {}
     const char *title() const override { return "AG GENERATOR TOOLS"; }
     const char *notice() const override { return agBoardNotice(state_, amp_); }
@@ -57,7 +57,7 @@ public:
         return row == Switch12V || row == Steady12V ? PropertyKind::Action : PropertyKind::Page;
     }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"Sensor simulation", "12 V switch on/off", "12 V steady on", "Speed / radar signal", "Seed sensor signal", "Flow meter signal", "GPS (NMEA) output"};
+        static constexpr const char *names[] = {"Speed / radar signal", "Seed sensor signal", "Flow meter signal", "Sensor simulation", "GPS (NMEA) output", "12 V switch on/off", "12 V steady on"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
@@ -110,6 +110,18 @@ struct AgPulseSetup {
         return f < .01 ? .01 : f > 10000 ? 10000 : f;
     }
 };
+// A number of 0 or more with 1 or 2 decimals, in integers: the firmware's newlib-nano printf has no %f
+// (it prints nothing, and any argument after it goes wrong).
+struct AgDecimal {
+    char text[16];
+    AgDecimal(double value, unsigned decimals) {
+        const unsigned scale = decimals > 1 ? 100 : 10;
+        const auto scaled = (unsigned long)(value * scale + .5);
+        std::snprintf(text, sizeof text, decimals > 1 ? "%lu.%02lu" : "%lu.%lu", scaled / scale, scaled % scale);
+    }
+};
+// A pulse frequency: 3.33, 15.0, 285.0.
+inline AgDecimal agHertz(double hz) { return AgDecimal(hz, hz < 9.995 ? 2 : 1); }
 inline constexpr int32_t AgPulseMaxDeciMph = 400, AgPulseMinDeciMph = 1, AgPulseMaxHz = 5000, AgPulseMinHz = 1;
 inline constexpr int32_t AgSeedMax = 1000, AgDeciGpmMax = 2000, AgDeciPpgMax = 50000;
 class AgPulseMenu final : public PropertyList {
@@ -153,11 +165,11 @@ public:
         case Sensor: std::snprintf(output, capacity, "%s", AgPulseSensors[setup_.sensor].name); break;
         case Speed:
             if (custom()) std::snprintf(output, capacity, "-");
-            else std::snprintf(output, capacity, "%u.%u mph (%.1f km/h)", setup_.deciMph / 10u, setup_.deciMph % 10u, setup_.deciMph * 0.1609344);
+            else std::snprintf(output, capacity, "%u.%u mph (%s km/h)", setup_.deciMph / 10u, setup_.deciMph % 10u, AgDecimal(setup_.deciMph * 0.1609344, 1).text);
             break;
-        case Frequency: std::snprintf(output, capacity, setup_.hz() < 10 ? "%.2f Hz" : "%.1f Hz", setup_.hz()); break;
+        case Frequency: std::snprintf(output, capacity, "%s Hz", agHertz(setup_.hz()).text); break;
         case Seeds: std::snprintf(output, capacity, "%u /s", unsigned(setup_.seeds)); break;
-        case FlowRate: std::snprintf(output, capacity, "%u.%u GPM (%.1f L/min)", setup_.deciGpm / 10u, setup_.deciGpm % 10u, setup_.deciGpm * 0.378541); break;
+        case FlowRate: std::snprintf(output, capacity, "%u.%u GPM (%s L/min)", setup_.deciGpm / 10u, setup_.deciGpm % 10u, AgDecimal(setup_.deciGpm * 0.378541, 1).text); break;
         case Ppg: std::snprintf(output, capacity, "%u.%u", setup_.deciPpg / 10u, setup_.deciPpg % 10u); break;
         case Level: std::snprintf(output, capacity, "%s", setup_.twelve ? "12 V (Amp)" : "5 V"); break;
         default: break;
@@ -178,6 +190,7 @@ public:
         if (r == Level && index < 2) { setup_.twelve = index; return true; }
         return false;
     }
+    bool slider(unsigned) const override { return false; } // The setting itself reads better than a bar.
     // LEFT/RIGHT the finest step (0.1 mph, 1 Hz, 1 seed/s, 0.1 GPM, 0.1 pulse/gal), UP/DOWN ten of them.
     void adjust(unsigned row, int step) override { setNumber(row, number(row) + step); }
     int coarseStep(unsigned row) const override { const Row r = at(row); return r == Speed || r == Frequency || r == Seeds || r == FlowRate || r == Ppg ? 10 : 1; }
@@ -420,12 +433,12 @@ public:
         const bool seed = setup.kind == AgPulseKind::Seed, flow = setup.kind == AgPulseKind::Flow;
         AgInstructions page(seed ? "SIMULATE: SEED SENSOR" : flow ? "SIMULATE: FLOW METER" : "SIMULATE: SPEED / RADAR SIGNAL");
         char what[112];
-        if (seed) std::snprintf(what, sizeof what, "%.1f Hz, one pulse per seed: %u seeds per second", setup.hz(), unsigned(setup.seeds));
-        else if (flow) std::snprintf(what, sizeof what, "%.2f Hz, which a meter of %u.%u pulses per gallon reads as %u.%u GPM", setup.hz(),
+        if (seed) std::snprintf(what, sizeof what, "%s Hz, one pulse per seed: %u seeds per second", agHertz(setup.hz()).text, unsigned(setup.seeds));
+        else if (flow) std::snprintf(what, sizeof what, "%s Hz, which a meter of %u.%u pulses per gallon reads as %u.%u GPM", agHertz(setup.hz()).text,
                                      setup.deciPpg / 10u, setup.deciPpg % 10u, setup.deciGpm / 10u, setup.deciGpm % 10u);
-        else if (setup.sensor >= AgPulseCustom) std::snprintf(what, sizeof what, "%.1f Hz", setup.hz());
-        else std::snprintf(what, sizeof what, "%.1f Hz, which a %s reads as %u.%u mph (%.1f km/h)", setup.hz(),
-                           AgPulseSensors[setup.sensor].name, setup.deciMph / 10u, setup.deciMph % 10u, setup.deciMph * 0.1609344);
+        else if (setup.sensor >= AgPulseCustom) std::snprintf(what, sizeof what, "%s Hz", agHertz(setup.hz()).text);
+        else std::snprintf(what, sizeof what, "%s Hz, which a %s reads as %u.%u mph (%s km/h)", agHertz(setup.hz()).text,
+                           AgPulseSensors[setup.sensor].name, setup.deciMph / 10u, setup.deciMph % 10u, AgDecimal(setup.deciMph * 0.1609344, 1).text);
         const char *part = seed ? "seed sensor" : flow ? "flow meter" : "radar, GPS speed, wheel or RPM sensor";
         const char *wire = seed ? "the seed tube's signal wire" : flow ? "the flow meter's signal wire" : "the monitor's speed signal wire";
         const char *setting = seed ? "Set the monitor's row for this sensor." : flow ? "Set the rate controller's flow calibration (pulses per gallon, or per 10 gallons) to match."

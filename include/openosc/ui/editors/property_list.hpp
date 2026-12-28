@@ -48,6 +48,8 @@ public:
     virtual int32_t number(unsigned) const { return 0; }
     virtual void setNumber(unsigned, int32_t) {}
     virtual bool range(unsigned, int32_t &, int32_t &) const { return false; }
+    // Whether a Number row with a range shows a slider while it is not being edited, or its value.
+    virtual bool slider(unsigned) const { return true; }
     // A Number edit finished with MENU changed the field (Changed, else nothing to commit): by
     // default its number differs from the one it began with.
     virtual bool edited(unsigned row, int32_t saved) const { return number(row) != saved; }

@@ -382,7 +382,7 @@ bool ApplicationController::startAgWave(AgWave wave, uint32_t now) {
     case AgWave::Sweep10V: std::snprintf(message, sizeof message, "0-10V sweep ON (Amp x2.5): F4 turns the output off"); break;
     case AgWave::CalibrationSteps: std::snprintf(message, sizeof message, "GEN steps ON: bytes 0,51,102,153,204,255, 2 s each"); break;
     case AgWave::Switch12V: std::snprintf(message, sizeof message, "12V switch ON (Amp x2.5): F4 turns the output off"); break;
-    case AgWave::Pulses: std::snprintf(message, sizeof message, hz < 10 ? "%s pulses at %.2f Hz ON: F4 turns the output off" : "%s pulses at %.1f Hz ON: F4 turns the output off", amp ? "12V" : "5V", hz); break;
+    case AgWave::Pulses: std::snprintf(message, sizeof message, "%s pulses at %s Hz ON: F4 turns the output off", amp ? "12V" : "5V", ui::agHertz(hz).text); break;
     case AgWave::Steady12V: std::snprintf(message, sizeof message, "12V steady ON (Amp x2.5): F4 turns the output off"); break;
     }
     view_.notify(Tooltip::Done, message, now);

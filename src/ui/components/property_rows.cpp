@@ -15,7 +15,7 @@ void PropertyRows::draw(MenuContent &content, lv_obj_t *parent, const PropertyLi
         std::snprintf(value, sizeof value, editing ? "< %s >" : "%s", kind == PropertyKind::Page && !current[0] ? ">" : current);
         int32_t minimum = 0, maximum = 0;
         uint32_t rgb = 0;
-        const bool slider = kind == PropertyKind::Number && !editing && list.range(i, minimum, maximum);
+        const bool slider = kind == PropertyKind::Number && !editing && list.slider(i) && list.range(i, minimum, maximum);
         const bool swatch = list.valueSwatch(i, rgb); // Colour rows only.
         // What stands in the value's place, so that the name is fitted to the room left.
         const MenuRow::Trail trail{kind == PropertyKind::Toggle ? MenuRow::ToggleWidth : slider ? MenuRow::SliderWidth : 0, swatch, false};
