@@ -25,12 +25,12 @@ private:
 // MENU > AG tools on the Scope.
 class AgMenu final : public PropertyList {
 public:
-    enum Row : unsigned { SensorTest, Can250k, Can500k, NmeaGps, AnalyzeMenu, Count };
+    enum Row : unsigned { SensorTest, Bench, Can250k, Can500k, NmeaGps, AnalyzeMenu, Count };
     const char *title() const override { return "AG SCOPE TOOLS"; }
     unsigned count() const override { return Count; }
-    PropertyKind kind(unsigned row) const override { return row == SensorTest || row == NmeaGps || row == AnalyzeMenu ? PropertyKind::Page : PropertyKind::Action; }
+    PropertyKind kind(unsigned row) const override { return row == SensorTest || row == Bench || row == NmeaGps || row == AnalyzeMenu ? PropertyKind::Page : PropertyKind::Action; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"Sensor test", "CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "NMEA GPS (serial)", "Analyze / Display menu"};
+        static constexpr const char *names[] = {"Sensor test", "Flow meter / encoder test", "CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "NMEA GPS (serial)", "Analyze / Display menu"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
@@ -341,6 +341,40 @@ private:
     unsigned baud_, rate_, fix_, speed_, heading_;
     companion::Link::AgIoState state_;
 };
+// AG scope tools > Flow meter / encoder test: the part and its power, then Start. `volts`: what OUT
+// powers now (0: off).
+class AgBenchMenu final : public PropertyList {
+public:
+    enum Row : unsigned { Part, Power, Start, PowerOff, Count };
+    AgBenchMenu(const ag::BenchTest &test, unsigned volts, companion::Link::AgIoState state) : test_(test), volts_(volts), state_(state) {}
+    const char *title() const override { return "FLOW METER / ENCODER TEST"; }
+    const char *notice() const override {
+        return volts_ == 12 && state_ != companion::Link::AgIoState::On ? agBoardNotice(state_, true)
+             : volts_ == 12 ? "Sensor power ON: 12 V on OUT" : volts_ ? "Sensor power ON: 5 V on OUT" : nullptr;
+    }
+    unsigned count() const override { return Count; }
+    PropertyKind kind(unsigned row) const override { return row == Part || row == Power ? PropertyKind::Choice : PropertyKind::Action; }
+    void name(unsigned row, char *output, size_t capacity) const override {
+        static constexpr const char *names[] = {"Sensor", "Power from OUT", "Start test", "Turn sensor power off"};
+        if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
+    }
+    void value(unsigned row, char *output, size_t capacity) const override { optionName(row, option(row), output, capacity); }
+    unsigned options(unsigned row) const override { return row == Part ? unsigned(ag::BenchPart::Count) : row == Power ? unsigned(ag::BenchPower::Count) : 0; }
+    unsigned option(unsigned row) const override { return row == Part ? unsigned(test_.part) : row == Power ? unsigned(test_.power) : 0; }
+    void optionName(unsigned row, unsigned i, char *output, size_t capacity) const override {
+        if (capacity) std::snprintf(output, capacity, "%s", row == Part ? ag::benchPartName(ag::BenchPart(i)) : row == Power ? ag::benchPowerName(ag::BenchPower(i)) : "");
+    }
+    bool choose(unsigned row, unsigned i) override {
+        if (i >= options(row)) return false;
+        if (row == Part) test_.part = ag::BenchPart(i); else test_.power = ag::BenchPower(i);
+        return true;
+    }
+    const ag::BenchTest &test() const { return test_; }
+private:
+    ag::BenchTest test_;
+    unsigned volts_;
+    companion::Link::AgIoState state_;
+};
 // AG > Sensor test: the supply and the sensor type, then Start.
 class AgSensorMenu final : public PropertyList {
 public:
@@ -435,6 +469,28 @@ public:
                       "Back-probe the sensor's signal wire with the CH1 probe tip. Clip the ground to the sensor ground."
                       "\n\nThe signal should switch cleanly between about 0 V and %u V, past both guide lines.\n\n%s"
                       "\n\nPress MENU to set up the scope, or F4 to go back.", unsigned(mv / 1000), check);
+        return page;
+    }
+    static AgInstructions bench(const ag::BenchTest &test) {
+        const bool flow = test.part == ag::BenchPart::Flow, both = test.part == ag::BenchPart::EncoderAB;
+        const bool powered = test.power != ag::BenchPower::Off;
+        AgInstructions page(flow ? "FLOW METER TEST" : "ENCODER TEST");
+        char power[260];
+        if (powered) std::snprintf(power, sizeof power,
+                                   "Unplug the sensor from the machine. AG connector pin 1 (OUT) to its supply wire, pin 2 (GND) to its ground. "
+                                   "OUT will give %s: check the sensor is rated for it. OUT only supplies about 10 mA.",
+                                   test.power == ag::BenchPower::V5 ? "5 V" : "12 V");
+        else std::snprintf(power, sizeof power, "Power the sensor from its own supply. OUT stays off.");
+        std::snprintf(page.body_, sizeof page.body_,
+                      "%s\n\n%s Ground clip to the sensor ground. A sensor that only pulls to ground needs a 10k resistor from signal to supply.\n\n"
+                      "%s The signal should switch cleanly between about 0 V and the supply. If it is flat or low, probe the supply wire: "
+                      "if that has dropped, the sensor needs more current than OUT can give.\n\n"
+                      "Press MENU to %s, or F4 to go back.",
+                      power, both ? "CH1 to signal A, CH2 to signal B." : "CH1 to the signal wire.",
+                      flow ? "Spin the turbine or blow gently through it. GPM = Hz x 60 / pulses per gallon."
+                      : both ? "Turn the shaft. A and B should be a quarter cycle apart, and swap order when you reverse. RPM = Hz x 60 / pulses per turn."
+                             : "Turn the shaft. RPM = Hz x 60 / pulses per turn.",
+                      powered ? "turn the power on and set up the scope" : "set up the scope");
         return page;
     }
     // The generator simulating a 5 V pot / pressure sensor (ag::SweepSim) into the ECU's signal pin.

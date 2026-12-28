@@ -225,6 +225,37 @@ inline PresetSetup pulseSetup(Supply supply, SensorType type, const ScopeRequest
     return s;
 }
 
+// Flow meter / encoder test: the bare part on the bench, powered from OUT (Power) or from elsewhere.
+enum class BenchPart : uint8_t { Flow, Encoder, EncoderAB, Count };
+enum class BenchPower : uint8_t { V5, V12, Off, Count };
+struct BenchTest { BenchPart part = BenchPart::Flow; BenchPower power = BenchPower::V5; }; // 5 V first: 12 V can kill a 5 V part.
+inline const char *benchPartName(BenchPart p) {
+    return p == BenchPart::Flow ? "Flow meter" : p == BenchPart::Encoder ? "Encoder" : p == BenchPart::EncoderAB ? "Encoder A + B (2 channels)" : "";
+}
+inline const char *benchPowerName(BenchPower p) {
+    return p == BenchPower::V5 ? "5 V" : p == BenchPower::V12 ? "12 V (Amp)" : p == BenchPower::Off ? "Off (own supply)" : "";
+}
+// As the pulse sensors, an encoder at 10 ms/div; A + B puts CH1 (A) over CH2 (B), so their order shows.
+inline PresetSetup benchSetup(const BenchTest &test, const ScopeRequest &current, const decoding::Settings &decoder) {
+    const Supply supply = test.power == BenchPower::V5 ? Supply::V5 : Supply::V12;
+    PresetSetup s = pulseSetup(supply, SensorType::Flow, current, decoder);
+    s.hint = "CH1 = signal, ground clip to sensor ground";
+    if (test.part == BenchPart::Flow) return s;
+    s.scope.timebaseNs = 10000000ULL;
+    if (test.part == BenchPart::Encoder) return s;
+    auto &f = s.scope.frontend;
+    f.enabled[1] = true;
+    f.interleave = false; f.rangeBoost = false; // Both channels: no interleave.
+    for (unsigned c = 0; c < 2; ++c) {
+        f.coupling[c] = scope::Coupling::Dc;
+        f.range[c] = rangeFor(supply == Supply::V5 ? 2000 : 5000, s.scope, c); // The supply in 2.5 divisions.
+        f.position[c] = positionAbove(c ? 1 : 4.5);
+    }
+    s.guides = false;
+    s.hint = "CH1 = A, CH2 = B, ground clips to encoder ground";
+    return s;
+}
+
 // Sensor simulation (AG > Simulation > Sensor simulation > 5V sensor sweep): the generator's Arbitrary
 // table, a triangle 0.5 V -> 4.5 V -> 0.5 V that a pot or pressure sensor would give, played slowly.
 // The ZT706S module plays bytes (code * 255 / 4095). Measured on Kyle's ZT706S with GEN calibration

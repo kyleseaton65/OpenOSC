@@ -46,6 +46,8 @@ public:
     }
     const AgIoRequest &agIoWanted() const { return agWanted_; }
     AgIoState agIoState() const { return agState_; }
+    // The amplifier may still drive OUT: sent on, and not yet confirmed off (or the module restarted).
+    bool agAmpEngaged() const { return agAmpEngaged_; }
     void activity() { touched_ = true; }
     void poll(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engine &engine);
     bool deferCapture(uint32_t now);
@@ -152,7 +154,7 @@ private:
     bool autoClockPending_ = false;
     AgIoRequest agWanted_{};
     AgIoState agState_ = AgIoState::Off;
-    bool agDirty_ = false;
+    bool agDirty_ = false, agAmpEngaged_ = false, agSentAmp_ = false;
     bool buzzerAwaitingStatus_ = false;
 };
 Link &link();

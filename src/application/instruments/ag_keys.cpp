@@ -52,6 +52,7 @@ void ApplicationController::restoreDefaults(uint32_t now) {
         return;
     }
     if (data_.zeroBusy() || bodeOwns() || !cancelAuto(now)) { view_.notify(Tooltip::Unavailable, "The scope is busy", now); return; }
+    if (agPowerVolts()) requestGeneratorOutput(false, now); // The part on OUT loses its power too.
     const auto current = data_.scopeRequest();
     ScopeRequest request;
     request.frontend.interleave = current.frontend.interleave;
@@ -86,6 +87,7 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     if (outcome != Outcome::Activate && outcome != Outcome::Open) { view_.properties(menu, navigator_); return; }
     const unsigned row = navigator_.row();
     if (row == Menu::SensorTest) { openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_)); return; }
+    if (row == Menu::Bench) { openAgBench(); return; }
     if (row == Menu::NmeaGps) { openPanel(Panel::AgNmea, ui::AgNmeaMenu(agNmea_)); return; }
     if (row == Menu::Can250k || row == Menu::Can500k) { openAgHookup(row == Menu::Can250k ? AgTest::Can250k : AgTest::Can500k); return; }
     closePanel();
@@ -93,7 +95,7 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     if (row == Menu::AnalyzeMenu) openAnalyze(0);
 }
 // The instructions page of a test (its written steps, in place of a menu).
-static ui::AgInstructions instructionsOf(unsigned test, ag::Supply supply, ag::SensorType type, const ui::AgPulseSetup &pulse, const ag::NmeaPort &nmea) {
+static ui::AgInstructions instructionsOf(unsigned test, ag::Supply supply, ag::SensorType type, const ui::AgPulseSetup &pulse, const ag::NmeaPort &nmea, const ag::BenchTest &bench) {
     switch (test) {
     case 0: return ui::AgInstructions::can(250000);
     case 1: return ui::AgInstructions::can(500000);
@@ -104,6 +106,7 @@ static ui::AgInstructions instructionsOf(unsigned test, ag::Supply supply, ag::S
     case 7: return ui::AgInstructions::gps();
     case 8: return ui::AgInstructions::steady12V();
     case 9: return ui::AgInstructions::nmea(nmea);
+    case 10: return ui::AgInstructions::bench(bench);
     default: return ui::AgInstructions::sensor(supply, type);
     }
 }
@@ -112,7 +115,7 @@ void ApplicationController::openAgHookup(AgTest test) {
     panel_ = Panel::AgHookup;
     agScroll_ = 0; // From the top.
     if (uiReady_) {
-        const auto page = instructionsOf(unsigned(test), agSupply_, agType_, agPulse_, agNmea_);
+        const auto page = instructionsOf(unsigned(test), agSupply_, agType_, agPulse_, agNmea_, agBench_);
         agScroll_ = view_.textPage(page.title(), page.body(), agScroll_);
     }
 }
@@ -128,6 +131,7 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
         else if (agTest_ == AgTest::Pulses) { const ui::AgPulseMenu menu(agPulse_, agPulseRunning()); openPanel(Panel::AgPulse, menu, menu.startRow()); }
         else if (agTest_ == AgTest::Nmea) openPanel(Panel::AgNmea, ui::AgNmeaMenu(agNmea_), ui::AgNmeaMenu::Start);
         else if (agTest_ == AgTest::Gps) openAgGps(ui::AgGpsMenu::Hookup);
+        else if (agTest_ == AgTest::Bench) openAgBench(ui::AgBenchMenu::Start);
         else openAgMenu(agTest_ == AgTest::Can250k ? ui::AgMenu::Can250k : ui::AgMenu::Can500k);
         return;
     }
@@ -135,7 +139,7 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
         if (keys & Keypad::Up) { if (agScroll_) --agScroll_; }
         else if (keys & Keypad::Down) ++agScroll_;
         else return;
-        const auto page = instructionsOf(unsigned(agTest_), agSupply_, agType_, agPulse_, agNmea_);
+        const auto page = instructionsOf(unsigned(agTest_), agSupply_, agType_, agPulse_, agNmea_, agBench_);
         agScroll_ = view_.textPage(page.title(), page.body(), agScroll_);
         return;
     }
@@ -147,6 +151,7 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
     if (agTest_ == AgTest::Steady12V) { startAgWave(AgWave::Steady12V, now); return; }
     if (agTest_ == AgTest::Pulses) { startAgWave(AgWave::Pulses, now); return; }
     if (agTest_ == AgTest::Nmea) { startAgNmea(now); return; }
+    if (agTest_ == AgTest::Bench) { startAgBench(now); return; }
     if (agTest_ == AgTest::Sensor) applyAgSetup(ag::sensorSetup(agSupply_, agType_, data_.scopeRequest(), prefs_.scope.decoder), now);
     else applyAgSetup(ag::canSetup(agTest_ == AgTest::Can250k ? 250000 : 500000, data_.scopeRequest(), prefs_.scope.decoder), now);
 }
@@ -159,6 +164,47 @@ void ApplicationController::agSensorKeys(uint32_t keys, uint32_t now) {
     if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::SensorTest); return; }
     if (outcome != Outcome::Activate || navigator_.row() != ui::AgSensorMenu::Start) { view_.properties(menu, navigator_); return; }
     openAgHookup(AgTest::Sensor);
+}
+void ApplicationController::openAgBench(unsigned row) {
+    openPanel(Panel::AgBench, ui::AgBenchMenu(agBench_, agPowerVolts(), companion::link().agIoState()), row);
+}
+unsigned ApplicationController::agPowerVolts() const {
+    const auto &output = data_.generator();
+    if (!output.enabled() || output.settings().shape != generator::Shape::Arbitrary) return 0;
+    return !std::strcmp(awgFile_, "AG POWER 5V") ? 5 : !std::strcmp(awgFile_, "AG POWER 12V") && agAmp() ? 12 : 0;
+}
+void ApplicationController::agBenchKeys(uint32_t keys, uint32_t now) {
+    if (!keys) return;
+    using Outcome = ui::PropertyNavigator::Outcome;
+    using Menu = ui::AgBenchMenu;
+    Menu menu(agBench_, agPowerVolts(), companion::link().agIoState());
+    const auto outcome = navigator_.keys(keys, menu);
+    agBench_ = menu.test(); // The choice alone changes nothing on OUT: Start does.
+    if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::Bench); return; }
+    if (outcome == Outcome::Activate && navigator_.row() == Menu::Start) { openAgHookup(AgTest::Bench); return; }
+    if (outcome == Outcome::Activate && navigator_.row() == Menu::PowerOff) {
+        const bool on = agPowerVolts();
+        const bool off = !on || requestGeneratorOutput(false, now);
+        view_.notify(off ? Tooltip::Done : Tooltip::Critical, !on ? "Sensor power is already off" : off ? "Sensor power off" : "Sensor power did not turn off", now);
+        openAgBench(Menu::PowerOff);
+        return;
+    }
+    view_.properties(menu, navigator_);
+}
+void ApplicationController::startAgBench(uint32_t now) {
+    if (state_.mode != MeasurementMode::Oscilloscope) return;
+    const unsigned wanted = agBench_.power == ag::BenchPower::V5 ? 5 : agBench_.power == ag::BenchPower::V12 ? 12 : 0;
+    if (agPowerVolts() != wanted) {
+        if (agPowerVolts() || agAmp()) requestGeneratorOutput(false, now);
+        // Never 5 V through an amplifier still switched in: it would put over 12 V on a 5 V part.
+        if (wanted == 5 && companion::link().agAmpEngaged()) {
+            view_.notify(Tooltip::Unavailable, "Amplifier not confirmed off yet: start again in a few seconds", now);
+            return;
+        }
+        if (wanted && !startAgWave(wanted == 5 ? AgWave::Power5V : AgWave::Power12V, now)) return;
+    }
+    if (!applyAgSetup(ag::benchSetup(agBench_, data_.scopeRequest(), prefs_.scope.decoder), now) || !wanted) return;
+    view_.notify(Tooltip::Done, wanted == 5 ? "OUT = 5 V sensor power. Turn it off in the test's menu" : "OUT = 12 V sensor power. Turn it off in the test's menu", now);
 }
 void ApplicationController::agNmeaKeys(uint32_t keys, uint32_t) {
     if (!keys) return;
@@ -376,16 +422,17 @@ bool ApplicationController::startAgWave(AgWave wave, uint32_t now) {
     using Stage = generator::ArbitraryBanks::Stage;
     using Sim = ag::SweepSim;
     using Steps = ag::CalibrationSteps;
-    const bool amp = wave == AgWave::Sweep10V || wave == AgWave::Switch12V || wave == AgWave::Steady12V || (wave == AgWave::Pulses && agPulse_.twelve);
+    const bool power = wave == AgWave::Power5V || wave == AgWave::Power12V; // The scope stays in front.
+    const bool amp = wave == AgWave::Power12V || wave == AgWave::Sweep10V || wave == AgWave::Switch12V || wave == AgWave::Steady12V || (wave == AgWave::Pulses && agPulse_.twelve);
     const double hz = agPulse_.hz();
     unsigned points = Sim::Points;
     uint32_t rate = Sim::SamplesPerSecond;
     if (wave == AgWave::CalibrationSteps) { points = Steps::Points; rate = Steps::SamplesPerSecond; }
     if (wave == AgWave::Switch12V) { points = SwitchPoints; rate = SwitchPoints / 6; } // 3 s on, 3 s off.
-    if (wave == AgWave::Steady12V) { points = SquarePoints; rate = 100; }
+    if (wave == AgWave::Steady12V || power) { points = SquarePoints; rate = 100; }
     if (wave == AgWave::Pulses) { points = PulsePoints; rate = pulseRate(hz); }
     // The high level at GEN: 12 V out of the amplifier, or the module's top (about 5.1 V) direct.
-    const uint16_t high = amp ? codeForMillivolts(12000 / companion::AgAmpGain) : 4095;
+    const uint16_t high = amp ? codeForMillivolts(12000 / companion::AgAmpGain) : wave == AgWave::Power5V ? codeForMillivolts(5000) : 4095;
     auto code = [&](unsigned i) -> uint16_t {
         switch (wave) {
         case AgWave::Sweep5V: return Sim::code(i);
@@ -395,20 +442,20 @@ bool ApplicationController::startAgWave(AgWave wave, uint32_t now) {
             const double t = i <= half ? double(i) / half : double(Sim::Points - 1 - i) / (Sim::Points - 1 - half);
             return codeForMillivolts(t * 10000 / companion::AgAmpGain);
         }
-        case AgWave::Steady12V: return high;
+        case AgWave::Steady12V: case AgWave::Power5V: case AgWave::Power12V: return high;
         case AgWave::Switch12V: return i < SwitchPoints / 2 ? 0 : high;
         case AgWave::Pulses: return i < PulsePoints / 2 ? 0 : high;
         default: return i < SquarePoints / 2 ? 0 : high;
         }
     };
     if (data_.zeroBusy() || bodeOwns()) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgGeneratorInUse), now); return false; }
-    if (selectMode(MeasurementMode::Generator, now) != ModeChange::Selected) {
+    if (!power && selectMode(MeasurementMode::Generator, now) != ModeChange::Selected) {
         view_.notify(Tooltip::Critical, tr(TextId::MsgCannotSwitchMeasurementHardware), now);
         return false;
     }
     auto &output = data_.generator();
     requestGeneratorOutput(false, now);
-    setAgAmp(amp, now); // The board's path first, while GEN is off.
+    if (!power) setAgAmp(amp, now); // The board's path first, while GEN is off.
     const void *owner = &agIo_;
     if (output.beginArbitrary(owner) != Stage::Ready) {
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgAwgMemoryInUseOverUsb), now);
@@ -421,7 +468,7 @@ bool ApplicationController::startAgWave(AgWave wave, uint32_t now) {
         view_.notify(Tooltip::Critical, tr(TextId::MsgNotLoadedWaveformMemoryOrRateUnavailable), now);
         return false;
     }
-    static constexpr const char *names[] = {"AG 5V SWEEP", "AG 0-10V SWEEP", "AG GEN STEPS", "AG 12V SWITCH", "AG PULSES", "AG 12V STEADY"};
+    static constexpr const char *names[] = {"AG 5V SWEEP", "AG 0-10V SWEEP", "AG GEN STEPS", "AG 12V SWITCH", "AG PULSES", "AG 12V STEADY", "AG POWER 5V", "AG POWER 12V"};
     std::snprintf(awgFile_, sizeof awgFile_, "%s", names[unsigned(wave)]);
     awgRevision_ = output.snapshot().arbitraryRevision;
     auto settings = output.settings();
@@ -431,6 +478,8 @@ bool ApplicationController::startAgWave(AgWave wave, uint32_t now) {
     if (!applyGenerator(settings, now)) { view_.notify(Tooltip::Critical, "AG simulation: generator refused the rate", now); return false; }
     if (!requestGeneratorOutput(true, now)) { view_.notify(Tooltip::Critical, "AG simulation: output did not turn on", now); return false; }
     if (uiReady_) view_.measurement(state_);
+    // GEN steady first: in Scope its jack carries the 3 V reference square while off, not to be amplified.
+    if (power) { if (amp) setAgAmp(true, now); return true; }
     char message[80];
     switch (wave) {
     case AgWave::Sweep5V: std::snprintf(message, sizeof message, "5V sensor sweep ON: F4 turns the output off"); break;
@@ -439,6 +488,7 @@ bool ApplicationController::startAgWave(AgWave wave, uint32_t now) {
     case AgWave::Switch12V: std::snprintf(message, sizeof message, "12V switch ON (Amp x2.5): F4 turns the output off"); break;
     case AgWave::Pulses: std::snprintf(message, sizeof message, "%s pulses at %s Hz ON: F4 turns the output off", amp ? "12V" : "5V", ui::agHertz(hz).text); break;
     case AgWave::Steady12V: std::snprintf(message, sizeof message, "12V steady ON (Amp x2.5): F4 turns the output off"); break;
+    default: message[0] = 0; break;
     }
     view_.notify(Tooltip::Done, message, now);
     if (amp && companion::link().agIoState() == companion::Link::AgIoState::Refused)

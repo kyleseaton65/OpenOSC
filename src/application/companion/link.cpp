@@ -194,7 +194,9 @@ void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     buzzerAwaitingStatus_ = false;
     parked_ = false;
     // The module's outputs are off once it sleeps or restarts: send the wanted ones again when it is back.
-    agDirty_ = agWanted_.flags != 0;
+    // A link only lost may have left the amplifier on: its off is sent, and confirmed, when the link is back.
+    if (next == State::Off) agAmpEngaged_ = false;
+    agDirty_ = agWanted_.flags != 0 || agAmpEngaged_;
     if (agState_ == AgIoState::On) agState_ = AgIoState::Sending;
     releaseStream();
     state_ = next;
@@ -258,6 +260,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     if (frame.data[0] == uint8_t(Result::Sleeping)) { finish(usb, State::Off, TextId::MsgCompanionAsleepAfterInactivity); return; }
     if (frame.command == Command::AgIo) { // A module without the AG I/O board answers Failed.
         const bool ok = frame.data[0] == uint8_t(Result::Ok);
+        if (ok && !agSentAmp_) agAmpEngaged_ = false;
         agState_ = !ok ? AgIoState::Refused : agWanted_.flags ? AgIoState::On : AgIoState::Off;
         ++revision_;
         return;
@@ -638,6 +641,8 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
     } else if (agDirty_) {
         uint8_t data[AgIoBytes];
         writeAgIo(data, agWanted_);
+        agSentAmp_ = agWanted_.flags & AgAmp;
+        if (agSentAmp_) agAmpEngaged_ = true;
         launch(Command::AgIo, data, sizeof data, now); agDirty_ = false;
     } else if (int32_t(now - statusAt_) >= 0) {
         const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |

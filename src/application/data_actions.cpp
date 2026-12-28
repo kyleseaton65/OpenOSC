@@ -329,6 +329,7 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
     case Panel::AgSensorSim: agSensorSimKeys(keys, now); break;
     case Panel::AgPulse: agPulseKeys(keys, now); break;
     case Panel::AgGps: agGpsKeys(keys, now); break;
+    case Panel::AgBench: agBenchKeys(keys, now); break;
     default: editorKeys(keys, now, fine, repeated); break;
     }
 }
