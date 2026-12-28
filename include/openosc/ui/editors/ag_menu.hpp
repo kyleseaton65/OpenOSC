@@ -48,7 +48,7 @@ inline const char *agBoardNotice(companion::Link::AgIoState state, bool amp) {
 // puts it back to Direct.
 class AgSimulationMenu final : public PropertyList {
 public:
-    enum Row : unsigned { SensorSimulation, Switch12V, Steady12V, Pulses, Gps, Count };
+    enum Row : unsigned { SensorSimulation, Switch12V, Steady12V, Pulses, Seed, Flow, Gps, Count };
     AgSimulationMenu(bool amp = false, companion::Link::AgIoState state = companion::Link::AgIoState::Off) : amp_(amp), state_(state) {}
     const char *title() const override { return "AG GENERATOR TOOLS"; }
     const char *notice() const override { return agBoardNotice(state_, amp_); }
@@ -57,7 +57,7 @@ public:
         return row == Switch12V || row == Steady12V ? PropertyKind::Action : PropertyKind::Page;
     }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"Sensor simulation", "12 V switch on/off", "12 V steady on", "Speed / radar signal", "GPS (NMEA) output"};
+        static constexpr const char *names[] = {"Sensor simulation", "12 V switch on/off", "12 V steady on", "Speed / radar signal", "Seed sensor signal", "Flow meter signal", "GPS (NMEA) output"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
@@ -77,86 +77,142 @@ public:
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
 };
-// AG > Simulation > Speed / radar signal: a square wave of 5 V (Direct) or 12 V (Amp) for a radar,
-// GPS speed, wheel, RPM or flow sensor input. A sensor preset turns a ground speed into its frequency
-// (the sensor's Hz per mph); Custom sets the frequency itself with UP/DOWN.
+// AG generator tools > Speed / radar, Seed sensor and Flow meter: a 50 % square wave of 0-12 V (Amp)
+// or 0-5 V (Direct), as a Sensor-1 MultiAg-Tool's simulators make (captured 2026-12-27: seed 15 and
+// 25 seeds/s = 15 and 25 Hz, radar 5.0 mph at 44 and 57 Hz/mph = 220 and 285 Hz, flow 20 GPM at
+// 10 pulses/gal = 3.33 Hz). A radar preset turns a ground speed into its frequency; Custom sets the
+// frequency itself.
 struct AgPulseSensor { const char *name; double hzPerMph; };
 inline constexpr AgPulseSensor AgPulseSensors[] = {
     {"Radar 44 Hz/mph (DICKEY-john)", 44.0},
+    {"Radar 57 Hz/mph", 57.0},
     {"Radar 59 Hz/mph (DICKEY-john)", 59.0},
     {"GPS speed 58.1 Hz/mph (TeeJet)", 58.11},
     {"Custom frequency", 0},
 };
 inline constexpr unsigned AgPulseSensorCount = sizeof AgPulseSensors / sizeof *AgPulseSensors;
 inline constexpr unsigned AgPulseCustom = AgPulseSensorCount - 1;
+enum class AgPulseKind : uint8_t { Speed, Seed, Flow };
 struct AgPulseSetup {
-    uint8_t sensor = 0;      // AgPulseSensors.
-    uint16_t deciMph = 50;   // The simulated ground speed, 0.1 mph (presets).
-    uint16_t customHz = 100; // Custom frequency, 1 Hz.
-    bool twelve = true;      // 12 V through the amplifier, else 5 V direct.
+    AgPulseKind kind = AgPulseKind::Speed;
+    uint8_t sensor = 0;       // AgPulseSensors.
+    uint16_t deciMph = 50;    // The simulated ground speed, 0.1 mph (presets).
+    uint16_t customHz = 100;  // Custom frequency, 1 Hz.
+    uint16_t seeds = 15;      // Seeds per second, one pulse each.
+    uint16_t deciGpm = 200;   // Flow, 0.1 US gal/min.
+    uint16_t deciPpg = 100;   // The flow meter's pulses per gallon, 0.1.
+    bool twelve = true;       // 12 V through the amplifier, else 5 V direct.
     double hz() const {
-        if (sensor >= AgPulseCustom) return customHz;
-        return AgPulseSensors[sensor].hzPerMph * deciMph / 10.0;
+        double f = 0;
+        if (kind == AgPulseKind::Seed) f = seeds;
+        else if (kind == AgPulseKind::Flow) f = deciGpm / 10.0 * deciPpg / 10.0 / 60.0;
+        else f = sensor >= AgPulseCustom ? customHz : AgPulseSensors[sensor].hzPerMph * deciMph / 10.0;
+        return f < .01 ? .01 : f > 10000 ? 10000 : f;
     }
 };
 inline constexpr int32_t AgPulseMaxDeciMph = 400, AgPulseMinDeciMph = 1, AgPulseMaxHz = 5000, AgPulseMinHz = 1;
+inline constexpr int32_t AgSeedMax = 1000, AgDeciGpmMax = 2000, AgDeciPpgMax = 50000;
 class AgPulseMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Sensor, Speed, Frequency, Level, Start, Count };
+    // The rows of every kind; at() maps a shown row to one.
+    enum Row : unsigned { Sensor, Speed, Frequency, Seeds, FlowRate, Ppg, Level, Start, Rows };
     explicit AgPulseMenu(const AgPulseSetup &setup, bool running = false) : setup_(setup), running_(running) {}
-    const char *title() const override { return "SPEED / RADAR SIGNAL"; }
-    const char *notice() const override {
-        return running_ ? "Output ON: speed and frequency changes apply at once" : nullptr;
+    const char *title() const override {
+        return setup_.kind == AgPulseKind::Seed ? "SEED SENSOR SIGNAL" : setup_.kind == AgPulseKind::Flow ? "FLOW METER SIGNAL" : "SPEED / RADAR SIGNAL";
     }
-    unsigned count() const override { return Count; }
+    const char *notice() const override {
+        return running_ ? "Output ON: changes apply at once" : nullptr;
+    }
+    unsigned count() const override { return setup_.kind == AgPulseKind::Seed ? 4 : 5; }
+    Row at(unsigned row) const {
+        static constexpr Row speed[] = {Sensor, Speed, Frequency, Level, Start};
+        static constexpr Row seed[] = {Seeds, Frequency, Level, Start};
+        static constexpr Row flow[] = {FlowRate, Ppg, Frequency, Level, Start};
+        if (row >= count()) return Rows;
+        return setup_.kind == AgPulseKind::Seed ? seed[row] : setup_.kind == AgPulseKind::Flow ? flow[row] : speed[row];
+    }
+    unsigned startRow() const { return count() - 1; }
     PropertyKind kind(unsigned row) const override {
-        switch (row) {
+        switch (at(row)) {
         case Sensor: case Level: return PropertyKind::Choice;
         case Speed: return custom() ? PropertyKind::Info : PropertyKind::Number;
-        case Frequency: return custom() ? PropertyKind::Number : PropertyKind::Info;
+        case Frequency: return setup_.kind == AgPulseKind::Speed && custom() ? PropertyKind::Number : PropertyKind::Info;
+        case Seeds: case FlowRate: case Ppg: return PropertyKind::Number;
         default: return PropertyKind::Action;
         }
     }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"Sensor", "Ground speed", "Frequency", "Level", "Start output"};
-        if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
+        static constexpr const char *names[] = {"Sensor", "Ground speed", "Frequency", "Seeds per second", "Flow rate", "Pulses per gallon", "Level", "Start output"};
+        const Row r = at(row);
+        if (capacity) std::snprintf(output, capacity, "%s", r < Rows ? names[r] : "");
     }
     void value(unsigned row, char *output, size_t capacity) const override {
         if (!capacity) return;
         output[0] = 0;
-        if (row == Sensor) std::snprintf(output, capacity, "%s", AgPulseSensors[setup_.sensor].name);
-        else if (row == Speed) {
+        switch (at(row)) {
+        case Sensor: std::snprintf(output, capacity, "%s", AgPulseSensors[setup_.sensor].name); break;
+        case Speed:
             if (custom()) std::snprintf(output, capacity, "-");
-            else std::snprintf(output, capacity, "%u.%u mph (%.1f km/h)", setup_.deciMph / 10u, setup_.deciMph % 10u,
-                               setup_.deciMph * 0.1609344);
-        } else if (row == Frequency) std::snprintf(output, capacity, "%.1f Hz", setup_.hz());
-        else if (row == Level) std::snprintf(output, capacity, "%s", setup_.twelve ? "12 V (Amp)" : "5 V");
+            else std::snprintf(output, capacity, "%u.%u mph (%.1f km/h)", setup_.deciMph / 10u, setup_.deciMph % 10u, setup_.deciMph * 0.1609344);
+            break;
+        case Frequency: std::snprintf(output, capacity, setup_.hz() < 10 ? "%.2f Hz" : "%.1f Hz", setup_.hz()); break;
+        case Seeds: std::snprintf(output, capacity, "%u /s", unsigned(setup_.seeds)); break;
+        case FlowRate: std::snprintf(output, capacity, "%u.%u GPM (%.1f L/min)", setup_.deciGpm / 10u, setup_.deciGpm % 10u, setup_.deciGpm * 0.378541); break;
+        case Ppg: std::snprintf(output, capacity, "%u.%u", setup_.deciPpg / 10u, setup_.deciPpg % 10u); break;
+        case Level: std::snprintf(output, capacity, "%s", setup_.twelve ? "12 V (Amp)" : "5 V"); break;
+        default: break;
+        }
     }
-    unsigned options(unsigned row) const override { return row == Sensor ? AgPulseSensorCount : row == Level ? 2 : 0; }
-    unsigned option(unsigned row) const override { return row == Sensor ? setup_.sensor : row == Level ? unsigned(setup_.twelve) : 0; }
+    unsigned options(unsigned row) const override { const Row r = at(row); return r == Sensor ? AgPulseSensorCount : r == Level ? 2 : 0; }
+    unsigned option(unsigned row) const override { const Row r = at(row); return r == Sensor ? setup_.sensor : r == Level ? unsigned(setup_.twelve) : 0; }
     void optionName(unsigned row, unsigned index, char *output, size_t capacity) const override {
         if (!capacity) return;
         output[0] = 0;
-        if (row == Sensor && index < AgPulseSensorCount) std::snprintf(output, capacity, "%s", AgPulseSensors[index].name);
-        else if (row == Level) std::snprintf(output, capacity, "%s", index ? "12 V (Amp)" : "5 V");
+        const Row r = at(row);
+        if (r == Sensor && index < AgPulseSensorCount) std::snprintf(output, capacity, "%s", AgPulseSensors[index].name);
+        else if (r == Level) std::snprintf(output, capacity, "%s", index ? "12 V (Amp)" : "5 V");
     }
     bool choose(unsigned row, unsigned index) override {
-        if (row == Sensor && index < AgPulseSensorCount) { setup_.sensor = uint8_t(index); return true; }
-        if (row == Level && index < 2) { setup_.twelve = index; return true; }
+        const Row r = at(row);
+        if (r == Sensor && index < AgPulseSensorCount) { setup_.sensor = uint8_t(index); return true; }
+        if (r == Level && index < 2) { setup_.twelve = index; return true; }
         return false;
     }
-    // Speed: LEFT/RIGHT 0.1 mph, UP/DOWN 1 mph. Frequency: LEFT/RIGHT 1 Hz, UP/DOWN 10 Hz.
+    // LEFT/RIGHT the finest step (0.1 mph, 1 Hz, 1 seed/s, 0.1 GPM, 0.1 pulse/gal), UP/DOWN ten of them.
     void adjust(unsigned row, int step) override { setNumber(row, number(row) + step); }
-    int coarseStep(unsigned row) const override { return row == Speed || row == Frequency ? 10 : 1; }
-    int32_t number(unsigned row) const override { return row == Speed ? setup_.deciMph : row == Frequency ? setup_.customHz : 0; }
+    int coarseStep(unsigned row) const override { const Row r = at(row); return r == Speed || r == Frequency || r == Seeds || r == FlowRate || r == Ppg ? 10 : 1; }
+    int32_t number(unsigned row) const override {
+        switch (at(row)) {
+        case Speed: return setup_.deciMph;
+        case Frequency: return setup_.customHz;
+        case Seeds: return setup_.seeds;
+        case FlowRate: return setup_.deciGpm;
+        case Ppg: return setup_.deciPpg;
+        default: return 0;
+        }
+    }
     void setNumber(unsigned row, int32_t value) override {
-        if (row == Speed) setup_.deciMph = uint16_t(value < AgPulseMinDeciMph ? AgPulseMinDeciMph : value > AgPulseMaxDeciMph ? AgPulseMaxDeciMph : value);
-        if (row == Frequency) setup_.customHz = uint16_t(value < AgPulseMinHz ? AgPulseMinHz : value > AgPulseMaxHz ? AgPulseMaxHz : value);
+        int32_t low = 0, high = 0;
+        if (!range(row, low, high)) return;
+        const auto v = uint16_t(value < low ? low : value > high ? high : value);
+        switch (at(row)) {
+        case Speed: setup_.deciMph = v; break;
+        case Frequency: setup_.customHz = v; break;
+        case Seeds: setup_.seeds = v; break;
+        case FlowRate: setup_.deciGpm = v; break;
+        case Ppg: setup_.deciPpg = v; break;
+        default: break;
+        }
     }
     bool range(unsigned row, int32_t &low, int32_t &high) const override {
-        if (row == Speed) { low = AgPulseMinDeciMph; high = AgPulseMaxDeciMph; return true; }
-        if (row == Frequency) { low = AgPulseMinHz; high = AgPulseMaxHz; return true; }
-        return false;
+        switch (at(row)) {
+        case Speed: low = AgPulseMinDeciMph; high = AgPulseMaxDeciMph; return true;
+        case Frequency: low = AgPulseMinHz; high = AgPulseMaxHz; return true;
+        case Seeds: low = 1; high = AgSeedMax; return true;
+        case FlowRate: low = 1; high = AgDeciGpmMax; return true;
+        case Ppg: low = 1; high = AgDeciPpgMax; return true;
+        default: return false;
+        }
     }
     const AgPulseSetup &setup() const { return setup_; }
 private:
@@ -337,21 +393,27 @@ public:
         return page;
     }
     static AgInstructions pulses(const AgPulseSetup &setup) {
-        AgInstructions page("SIMULATE: SPEED / RADAR SIGNAL");
-        char what[96];
-        if (setup.sensor >= AgPulseCustom) std::snprintf(what, sizeof what, "%.1f Hz", setup.hz());
+        const bool seed = setup.kind == AgPulseKind::Seed, flow = setup.kind == AgPulseKind::Flow;
+        AgInstructions page(seed ? "SIMULATE: SEED SENSOR" : flow ? "SIMULATE: FLOW METER" : "SIMULATE: SPEED / RADAR SIGNAL");
+        char what[112];
+        if (seed) std::snprintf(what, sizeof what, "%.1f Hz, one pulse per seed: %u seeds per second", setup.hz(), unsigned(setup.seeds));
+        else if (flow) std::snprintf(what, sizeof what, "%.2f Hz, which a meter of %u.%u pulses per gallon reads as %u.%u GPM", setup.hz(),
+                                     setup.deciPpg / 10u, setup.deciPpg % 10u, setup.deciGpm / 10u, setup.deciGpm % 10u);
+        else if (setup.sensor >= AgPulseCustom) std::snprintf(what, sizeof what, "%.1f Hz", setup.hz());
         else std::snprintf(what, sizeof what, "%.1f Hz, which a %s reads as %u.%u mph (%.1f km/h)", setup.hz(),
                            AgPulseSensors[setup.sensor].name, setup.deciMph / 10u, setup.deciMph % 10u, setup.deciMph * 0.1609344);
+        const char *part = seed ? "seed sensor" : flow ? "flow meter" : "radar, GPS speed, wheel or RPM sensor";
+        const char *wire = seed ? "the seed tube's signal wire" : flow ? "the flow meter's signal wire" : "the monitor's speed signal wire";
+        const char *setting = seed ? "Set the monitor's row for this sensor." : flow ? "Set the rate controller's flow calibration (pulses per gallon, or per 10 gallons) to match."
+                                   : "Set the monitor's speed source and calibration number for this sensor type.";
         std::snprintf(page.body_, sizeof page.body_,
-                      "Unplug the radar, GPS speed, wheel or RPM sensor. Connect AG connector pin 1 (OUT) to the "
-                      "monitor's speed signal wire, and pin 2 (GND) to the sensor ground wire.\n\n"
+                      "Unplug the %s. Connect AG connector pin 1 (OUT) to %s, and pin 2 (GND) to the sensor ground wire.\n\n"
                       "Never connect OUT to the sensor's supply wire.\n\n"
                       "The output is a %s square wave at %s%s.\n\n"
-                      "Set the monitor's speed source and calibration number for this sensor type. While the output "
-                      "runs, open this menu again and change the speed or frequency: the output follows at once. "
-                      "Press F4 on the generator screen to turn it off.\n\n"
+                      "%s While the output runs, open this menu again and change the numbers: the output follows at "
+                      "once. Press F4 on the generator screen to turn it off.\n\n"
                       "Press MENU to start the output, or F4 to go back.",
-                      setup.twelve ? "0 to 12 V" : "0 to 5 V", what, setup.twelve ? " (the AG board's amplifier switches on)" : "");
+                      part, wire, setup.twelve ? "0 to 12 V" : "0 to 5 V", what, setup.twelve ? " (the AG board's amplifier switches on)" : "", setting);
         return page;
     }
     static AgInstructions gps() {

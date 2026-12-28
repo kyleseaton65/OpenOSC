@@ -123,7 +123,7 @@ void ApplicationController::agHookupKeys(uint32_t keys, uint32_t now) {
         else if (agTest_ == AgTest::Sweep10V) openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu(), ui::AgSensorSimMenu::Sweep10V);
         else if (agTest_ == AgTest::Switch12V) openAgSimulation(ui::AgSimulationMenu::Switch12V);
         else if (agTest_ == AgTest::Steady12V) openAgSimulation(ui::AgSimulationMenu::Steady12V);
-        else if (agTest_ == AgTest::Pulses) openPanel(Panel::AgPulse, ui::AgPulseMenu(agPulse_, agPulseRunning()), ui::AgPulseMenu::Start);
+        else if (agTest_ == AgTest::Pulses) { const ui::AgPulseMenu menu(agPulse_, agPulseRunning()); openPanel(Panel::AgPulse, menu, menu.startRow()); }
         else if (agTest_ == AgTest::Gps) openAgGps(ui::AgGpsMenu::Hookup);
         else openAgMenu(agTest_ == AgTest::Can250k ? ui::AgMenu::Can250k : ui::AgMenu::Can500k);
         return;
@@ -231,7 +231,11 @@ void ApplicationController::agSimulationKeys(uint32_t keys, uint32_t) {
     if (outcome == Outcome::Back) { openAgChoice(ui::AgChoiceMenu::AgTools); return; }
     const unsigned row = navigator_.row();
     if (outcome == Outcome::Open && row == ui::AgSimulationMenu::SensorSimulation) { openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu()); return; }
-    if (outcome == Outcome::Open && row == ui::AgSimulationMenu::Pulses) { openPanel(Panel::AgPulse, ui::AgPulseMenu(agPulse_, agPulseRunning())); return; }
+    if (outcome == Outcome::Open && (row == ui::AgSimulationMenu::Pulses || row == ui::AgSimulationMenu::Seed || row == ui::AgSimulationMenu::Flow)) {
+        agPulse_.kind = row == ui::AgSimulationMenu::Seed ? ui::AgPulseKind::Seed : row == ui::AgSimulationMenu::Flow ? ui::AgPulseKind::Flow : ui::AgPulseKind::Speed;
+        openPanel(Panel::AgPulse, ui::AgPulseMenu(agPulse_, agPulseRunning()));
+        return;
+    }
     if (outcome == Outcome::Open && row == ui::AgSimulationMenu::Gps) { openAgGps(); return; }
     if (outcome == Outcome::Activate && row == ui::AgSimulationMenu::Switch12V) { openAgHookup(AgTest::Switch12V); return; }
     if (outcome == Outcome::Activate && row == ui::AgSimulationMenu::Steady12V) { openAgHookup(AgTest::Steady12V); return; }
@@ -273,8 +277,11 @@ void ApplicationController::agPulseKeys(uint32_t keys, uint32_t now) {
         settings.arbitrarySamplesPerSecond = pulseRate(agPulse_.hz());
         if (!applyGenerator(settings, now)) view_.notify(Tooltip::Critical, "AG: generator refused that frequency", now);
     }
-    if (outcome == Outcome::Back) { openAgSimulation(ui::AgSimulationMenu::Pulses); return; }
-    if (outcome == Outcome::Activate && navigator_.row() == ui::AgPulseMenu::Start) { openAgHookup(AgTest::Pulses); return; }
+    if (outcome == Outcome::Back) {
+        openAgSimulation(agPulse_.kind == ui::AgPulseKind::Seed ? ui::AgSimulationMenu::Seed : agPulse_.kind == ui::AgPulseKind::Flow ? ui::AgSimulationMenu::Flow : ui::AgSimulationMenu::Pulses);
+        return;
+    }
+    if (outcome == Outcome::Activate && menu.at(navigator_.row()) == ui::AgPulseMenu::Start) { openAgHookup(AgTest::Pulses); return; }
     view_.properties(menu, navigator_);
 }
 void ApplicationController::agGpsKeys(uint32_t keys, uint32_t now) {
@@ -375,7 +382,7 @@ bool ApplicationController::startAgWave(AgWave wave, uint32_t now) {
     case AgWave::Sweep10V: std::snprintf(message, sizeof message, "0-10V sweep ON (Amp x2.5): F4 turns the output off"); break;
     case AgWave::CalibrationSteps: std::snprintf(message, sizeof message, "GEN steps ON: bytes 0,51,102,153,204,255, 2 s each"); break;
     case AgWave::Switch12V: std::snprintf(message, sizeof message, "12V switch ON (Amp x2.5): F4 turns the output off"); break;
-    case AgWave::Pulses: std::snprintf(message, sizeof message, "%s pulses at %.1f Hz ON: F4 turns the output off", amp ? "12V" : "5V", hz); break;
+    case AgWave::Pulses: std::snprintf(message, sizeof message, hz < 10 ? "%s pulses at %.2f Hz ON: F4 turns the output off" : "%s pulses at %.1f Hz ON: F4 turns the output off", amp ? "12V" : "5V", hz); break;
     case AgWave::Steady12V: std::snprintf(message, sizeof message, "12V steady ON (Amp x2.5): F4 turns the output off"); break;
     }
     view_.notify(Tooltip::Done, message, now);
