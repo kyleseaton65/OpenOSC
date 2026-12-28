@@ -309,7 +309,7 @@ namespace {
 // The module's byte for a voltage at GEN, and its code (round(code * 255 / 4095) is that byte).
 uint16_t codeForMillivolts(double mv) {
     double byte = ag::SweepSim::byteFor(mv);
-    byte = byte < 0 ? 0 : byte > 255 ? 255 : byte;
+    byte = ag::SweepSim::avoid(byte < 0 ? 0 : byte > 255 ? 255 : byte);
     return uint16_t(byte * 4095.0 / 255 + .5);
 }
 constexpr unsigned SquarePoints = 20; // The ZT706S module's fewest: half low, half high.

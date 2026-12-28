@@ -146,11 +146,15 @@ struct SweepSim {
         const double t = (mv - CalMillivolts[k]) / (CalMillivolts[k + 1] - CalMillivolts[k]);
         return CalByte[k] + t * (CalByte[k + 1] - CalByte[k]);
     }
+    // The module glitches on byte 31: CAP00006 (2026-12-27, 0-10 V sweep through the Amp) shows
+    // 1-sample spikes to about byte 63 (31 with bit 5 set) every ~1.3 ms while it plays 31, at the same
+    // level going down and up, and none on its neighbours. A table never plays it: 32 instead.
+    static constexpr double avoid(double byte) { return byte >= 30.5 && byte < 31.5 ? 32 : byte; }
     static uint16_t code(unsigned index) {
         const unsigned half = Points / 2;                    // 127: up over 0..127, down over 128..254.
         const double t = index <= half ? double(index) / half : double(Points - 1 - index) / (Points - 1 - half);
         double byte = byteFor(LowMillivolts + t * (HighMillivolts - LowMillivolts));
-        byte = byte < 0 ? 0 : byte > 255 ? 255 : byte;
+        byte = avoid(byte < 0 ? 0 : byte > 255 ? 255 : byte);
         return uint16_t(byte * 4095.0 / 255 + .5);           // The code whose byte is the nearest one.
     }
 };
