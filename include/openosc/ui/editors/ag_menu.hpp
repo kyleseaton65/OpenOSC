@@ -280,8 +280,11 @@ private:
 };
 // AG > Simulation > GPS (NMEA) output: GGA, RMC and VTG out of the AG connector's RS-232 pins, for a
 // display or rate controller that takes GPS speed. Every choice applies at once.
-inline constexpr uint16_t AgGpsSpeedDeciKmh[] = {0, 20, 40, 60, 80, 100, 120, 150, 200, 250, 300, 400};
-inline constexpr unsigned AgGpsSpeedCount = sizeof AgGpsSpeedDeciKmh / sizeof *AgGpsSpeedDeciKmh;
+inline constexpr uint8_t AgGpsSpeedMph[] = {0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25};
+inline constexpr unsigned AgGpsSpeedCount = sizeof AgGpsSpeedMph / sizeof *AgGpsSpeedMph;
+inline constexpr unsigned AgGpsSpeedDefault = 5; // 5 mph.
+// As the I/O board takes it, 0.1 km/h.
+constexpr uint16_t agGpsDeciKmh(unsigned i) { return uint16_t(AgGpsSpeedMph[i < AgGpsSpeedCount ? i : 0] * 16.09344 + .5); }
 inline constexpr const char *AgGpsHeadings[] = {"N (0)", "NE (45)", "E (90)", "SE (135)", "S (180)", "SW (225)", "W (270)", "NW (315)"};
 inline constexpr unsigned AgGpsHeadingCount = 8;
 class AgGpsMenu final : public PropertyList {
@@ -317,8 +320,8 @@ public:
         else if (row == Rate && i < companion::AgNmeaRateCount) std::snprintf(output, capacity, "%u Hz", unsigned(companion::AgNmeaRates[i]));
         else if (row == Fix && i < companion::AgNmeaFixCount) std::snprintf(output, capacity, "%s", companion::AgNmeaFixes[i].name);
         else if (row == Speed && i < AgGpsSpeedCount) {
-            const unsigned d = AgGpsSpeedDeciKmh[i], mph = (d * 6214u + 50000u) / 100000u; // Tenths of mph.
-            std::snprintf(output, capacity, "%u km/h (%u.%u mph)", d / 10, mph / 10, mph % 10);
+            const unsigned d = agGpsDeciKmh(i);
+            std::snprintf(output, capacity, "%u mph (%u.%u km/h)", unsigned(AgGpsSpeedMph[i]), d / 10, d % 10);
         } else if (row == Heading && i < AgGpsHeadingCount) std::snprintf(output, capacity, "%s", AgGpsHeadings[i]);
     }
     bool choose(unsigned row, unsigned i) override {

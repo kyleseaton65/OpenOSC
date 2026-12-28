@@ -641,7 +641,7 @@ private:
     bool agAmp() const { return agIo_.flags & companion::AgAmp; }
     companion::AgIoRequest agIo_{};
     ui::AgPulseSetup agPulse_;
-    uint8_t agGpsSpeed_ = 4, agGpsHeading_ = 0;
+    uint8_t agGpsSpeed_ = ui::AgGpsSpeedDefault, agGpsHeading_ = 0;
     bool applyAgSetup(const ag::PresetSetup &setup, uint32_t now);
     // NMEA GPS on the scope: its menu, and the baud rate measured on live records (feedDecoder gives them to
     // the decoder's own search) until one is sure, then the setup for it.

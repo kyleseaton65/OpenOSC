@@ -271,7 +271,7 @@ void ApplicationController::openAgGps(unsigned row) {
 // The AG I/O board's outputs to the Wireless Module, waking it first when it is off.
 void ApplicationController::sendAgIo(uint32_t now) {
     auto &link = companion::link();
-    agIo_.speedDeciKmh = ui::AgGpsSpeedDeciKmh[agGpsSpeed_ < ui::AgGpsSpeedCount ? agGpsSpeed_ : 0];
+    agIo_.speedDeciKmh = ui::agGpsDeciKmh(agGpsSpeed_);
     agIo_.headingDeci = uint16_t((agGpsHeading_ % ui::AgGpsHeadingCount) * 450);
     link.agIo(agIo_);
     if (agIo_.flags && !link.active() && !link.start())
