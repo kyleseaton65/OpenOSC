@@ -138,7 +138,7 @@ inline PresetSetup sensorSetup(Supply supply, SensorType type, const ScopeReques
 }
 // Seed / radar / flow: CH1 alone, 0 V a division above the bottom, triggered on the rising edge at half
 // the supply; frequency, duty, max and min readouts; guide lines at 10 % and 90 % of the supply (a good
-// sensor swings past both). Flow is slow enough that Auto would free-run between pulses: Normal.
+// sensor swings past both).
 inline PresetSetup pulseSetup(Supply supply, SensorType type, const ScopeRequest &current, const decoding::Settings &decoder) {
     PresetSetup s;
     s.scope = current; s.decoder = decoder;
@@ -153,7 +153,7 @@ inline PresetSetup pulseSetup(Supply supply, SensorType type, const ScopeRequest
     t.channel = scope::Channel::Ch1;
     t.reject = true;
     t.edge = scope::Edge::Rising;
-    t.mode = type == SensorType::Flow ? scope::TriggerMode::Normal : scope::TriggerMode::Auto;
+    t.mode = scope::TriggerMode::Auto; // Waits a record (up to 1 s) for a pulse; a dead sensor shows its flat level.
     t.position = 200; // 20 % pre-trigger.
     s.triggerMillivolts = int32_t(supplyMillivolts(supply) / 2);
     s.decoder.enabled = 0;

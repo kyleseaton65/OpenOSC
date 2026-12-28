@@ -365,7 +365,7 @@ public:
           : type == T::Radar ? "Drive at a steady speed. Divide the frequency by the sensor's rating (44 or 57 Hz per mph, "
                                "or check its tag) to get mph. The pulses should stay steady, and should stop when you stop."
           : "Run product through the meter. Multiply the frequency by 60 and divide by the meter's pulses per gallon to "
-            "get gallons per minute. Slow pulses are normal at low flow. If nothing shows, there are no pulses.";
+            "get gallons per minute. Slow pulses are normal at low flow. A flat line means no pulses.";
         const uint32_t mv = ag::supplyMillivolts(supply);
         std::snprintf(page.body_, sizeof page.body_,
                       "Back-probe the sensor's signal wire with the CH1 probe tip. Clip the ground to the sensor ground."
