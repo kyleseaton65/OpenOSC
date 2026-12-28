@@ -31,7 +31,7 @@ struct ScopePreferences {
     uint8_t triggerType = 0, triggerCondition = uint8_t(scope::TriggerCondition::Greater);
     uint16_t triggerVideoLine = 1; // The Video trigger's line (GitHub #82), in the padding before `measurements`.
     scope::ReadoutSelection measurements;
-    uint32_t runMode = 0; // Index into RunModes.
+    uint32_t runMode = 1; // Index into RunModes: 280 MHz / 140 MS/s (AG build; USB data needs 200, index 0).
     uint32_t rollAuto=1;
     uint32_t longerRecord = 1;
     // InterleaveMode: Off/On/Auto. Defaults: ZT706S Auto (its factory rule), ZT703S Off (Auto: MKR's rule).
