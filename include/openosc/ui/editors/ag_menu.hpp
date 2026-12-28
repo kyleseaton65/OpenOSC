@@ -5,16 +5,32 @@
 #include <cstdio>
 
 namespace openosc::ui {
-// AG mode's menu (MENU in AG, and on entering it). English only for now: the rows are built at run
-// time (nameId() Count).
+// MENU on the Scope or the Generator: the first tier, AG tools of that instrument, its own menu, or
+// its settings back to the defaults. English only for now: the rows are built at run time.
+class AgChoiceMenu final : public PropertyList {
+public:
+    enum Row : unsigned { AgTools, OwnMenu, Restore, Count };
+    explicit AgChoiceMenu(bool generator) : generator_(generator) {}
+    const char *title() const override { return generator_ ? "GENERATOR" : "SCOPE"; }
+    unsigned count() const override { return Count; }
+    PropertyKind kind(unsigned row) const override { return row == Restore ? PropertyKind::Action : PropertyKind::Page; }
+    void name(unsigned row, char *output, size_t capacity) const override {
+        const char *text = row == AgTools ? "AG tools" : row == OwnMenu ? (generator_ ? "Generator menu" : "Scope menu") : row == Restore ? "Restore default settings" : "";
+        if (capacity) std::snprintf(output, capacity, "%s", text);
+    }
+    void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
+private:
+    bool generator_;
+};
+// MENU > AG tools on the Scope.
 class AgMenu final : public PropertyList {
 public:
-    enum Row : unsigned { Can250k, Can500k, SensorTest, Simulation, ScopeMenu, AnalyzeMenu, Count };
-    const char *title() const override { return "AG MODE"; }
+    enum Row : unsigned { SensorTest, Can250k, Can500k, AnalyzeMenu, Count };
+    const char *title() const override { return "AG SCOPE TOOLS"; }
     unsigned count() const override { return Count; }
-    PropertyKind kind(unsigned row) const override { return row == SensorTest || row == Simulation || row == ScopeMenu || row == AnalyzeMenu ? PropertyKind::Page : PropertyKind::Action; }
+    PropertyKind kind(unsigned row) const override { return row == SensorTest || row == AnalyzeMenu ? PropertyKind::Page : PropertyKind::Action; }
     void name(unsigned row, char *output, size_t capacity) const override {
-        static constexpr const char *names[] = {"CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "Sensor test", "Simulation", "Scope channel menu", "Analyze / Display menu"};
+        static constexpr const char *names[] = {"Sensor test", "CAN bus 250k (J1939/ISOBUS)", "CAN bus 500k", "Analyze / Display menu"};
         if (capacity) std::snprintf(output, capacity, "%s", row < Count ? names[row] : "");
     }
     void value(unsigned, char *output, size_t capacity) const override { if (capacity) output[0] = 0; }
@@ -27,14 +43,14 @@ inline const char *agBoardNotice(companion::Link::AgIoState state, bool amp) {
          : state == S::On ? (amp ? "AG I/O board: Amp x2.5 ON (OUT up to 12 V)" : "AG I/O board: ready")
          : nullptr;
 }
-// AG > Simulation (the generator standing in for a part), and its pages. Each simulation picks the AG
+// MENU > AG tools on the Generator (the generator standing in for a part), and its pages. Each simulation picks the AG
 // I/O board's path itself (Direct, or the x2.5 amplifier for the 10 V and 12 V ones) and turning GEN off
 // puts it back to Direct.
 class AgSimulationMenu final : public PropertyList {
 public:
     enum Row : unsigned { SensorSimulation, Switch12V, Steady12V, Pulses, Gps, Count };
     AgSimulationMenu(bool amp = false, companion::Link::AgIoState state = companion::Link::AgIoState::Off) : amp_(amp), state_(state) {}
-    const char *title() const override { return "SIMULATION"; }
+    const char *title() const override { return "AG GENERATOR TOOLS"; }
     const char *notice() const override { return agBoardNotice(state_, amp_); }
     unsigned count() const override { return Count; }
     PropertyKind kind(unsigned row) const override {

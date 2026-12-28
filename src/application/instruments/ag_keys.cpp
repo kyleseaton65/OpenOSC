@@ -1,4 +1,4 @@
-// AG mode (agricultural build): the MODE cycle's fourth stop, its menus and its scope presets.
+// AG tools (agricultural build): the MENU chooser of the Scope and the Generator, their AG menus and presets.
 #include "openosc/application/controller.hpp"
 #include "openosc/companion/link.hpp"
 #include "openosc/platform/input.hpp"
@@ -9,47 +9,68 @@
 #include <cstring>
 
 namespace openosc {
-// The one path of the MODE key: a measurement (selectMode) and whether AG is shown on it. Leaving AG
-// puts back the scope, decoder, readouts and cursors in force when it was entered.
-ApplicationController::ModeChange ApplicationController::selectStop(MeasurementMode mode, bool ag, uint32_t now) {
-    const bool wasAg = state_.ag;
-    if (wasAg && !ag) leaveAg(now); // On the scope still: its settings back before another measurement.
-    state_.ag = ag;                  // Before selectMode's view update: the screen shows AG.
-    const auto before = state_.mode;
-    const auto change = selectMode(mode, now);
-    if (change != ModeChange::Selected) { state_.ag = wasAg && ag; return change; }
-    if (before == mode && wasAg != ag) { // The same measurement: selectMode did nothing, the view follows here.
-        dropEdit(now);
-        state_.settingsOpen = false;
-        panel_ = Panel::None;
-        dataRefresh_ = true;
-        if (uiReady_) view_.measurement(state_);
-    }
-    if (ag && !wasAg) {
-        agSaved_.scope = data_.scopeRequest();
-        agSaved_.decoder = prefs_.scope.decoder;
-        agSaved_.measurements = state_.scope.measurements;
-        agSaved_.cursors = uiReady_ ? view_.waveform().options().cursors : plot::CursorOptions{};
-        agSaved_.reduction = uiReady_ ? view_.waveform().options().reduction : plot::Reduction::Peak;
-        agSaved_.valid = true;
-        if (uiReady_) openAgMenu();
-    }
-    return change;
+// MENU on the Scope or the Generator. The cursor starts on the row last taken there.
+void ApplicationController::openAgChoice(unsigned row) {
+    if (!uiReady_) return;
+    const bool generator = state_.mode == MeasurementMode::Generator;
+    openPanel(Panel::AgChoice, ui::AgChoiceMenu(generator), row < ui::AgChoiceMenu::Count ? row : agChoiceRow_[generator]);
 }
-void ApplicationController::leaveAg(uint32_t now) {
-    if (!agSaved_.valid) return;
-    agSaved_.valid = false;
-    if (state_.mode != MeasurementMode::Oscilloscope || !cancelAuto(now)) return;
-    applyFollowing(agSaved_.scope, now, ScopeApply::Configure, LevelIntent::Set);
-    remoteDecoder(agSaved_.decoder, now);
-    applyMeasurements(agSaved_.measurements, now);
+void ApplicationController::agChoiceKeys(uint32_t keys, uint32_t now) {
+    if (!keys) return;
+    using Outcome = ui::PropertyNavigator::Outcome;
+    using Menu = ui::AgChoiceMenu;
+    const bool generator = state_.mode == MeasurementMode::Generator;
+    Menu menu(generator);
+    const auto outcome = navigator_.keys(keys, menu);
+    if (outcome == Outcome::Back) { closePanel(); return; }
+    if (outcome != Outcome::Activate && outcome != Outcome::Open) { view_.properties(menu, navigator_); return; }
+    const unsigned row = navigator_.row();
+    agChoiceRow_[generator] = uint8_t(row);
+    if (row == Menu::AgTools) { if (generator) openAgSimulation(); else openAgMenu(); return; }
+    closePanel();
+    if (row == Menu::OwnMenu) ownMenu(now);
+    else if (row == Menu::Restore) restoreDefaults(now);
+}
+// The instrument's own MENU, as without the chooser.
+void ApplicationController::ownMenu(uint32_t now) {
+    if (state_.mode == MeasurementMode::Generator) generatorKeys(Keypad::Menu, now);
+    else if (decoderScreen()) decoderKeys(Keypad::Menu, now);
+    else scopeKeys(Keypad::Menu, now, false, 0);
+    dataRefresh_ = true;
+}
+// MENU > Restore default settings. Scope: the default timebase, ranges, positions, trigger and record,
+// decoder off, the default readouts, no cursor lines and Peak; the probe ratios and CH1 interleave are
+// kept (the probe on the lead, and the board's own setting). Generator: output off, the AG I/O board back
+// to Direct with its NMEA off, and the default waveform (1 kHz sine).
+void ApplicationController::restoreDefaults(uint32_t now) {
+    if (state_.mode == MeasurementMode::Generator) {
+        requestGeneratorOutput(false, now); // Also the AG board's relay back to Direct.
+        if (agIo_.flags) { agIo_.flags = 0; sendAgIo(now); }
+        if (!applyGenerator(generator::Settings{}, now)) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgGeneratorInUse), now); return; }
+        awgFile_[0] = 0;
+        view_.notify(Tooltip::Done, "Generator settings restored to defaults", now);
+        return;
+    }
+    if (data_.zeroBusy() || bodeOwns() || !cancelAuto(now)) { view_.notify(Tooltip::Unavailable, "The scope is busy", now); return; }
+    const auto current = data_.scopeRequest();
+    ScopeRequest request;
+    request.frontend.interleave = current.frontend.interleave;
+    request.frontend.rangeBoost = current.frontend.rangeBoost;
+    for (unsigned i = 0; i < 2; ++i) { request.probeNumerator[i] = current.probeNumerator[i]; request.probeDenominator[i] = current.probeDenominator[i]; }
+    const bool scope = applyFollowing(request, now, ScopeApply::Configure, LevelIntent::Set);
+    const bool decoder = remoteDecoder(decoding::Settings{}, now);
+    applyMeasurements(scope::ReadoutSelection{}, now);
     if (uiReady_) {
-        view_.waveform().cursorLines(agSaved_.cursors);
+        view_.waveform().cursorLines(plot::CursorOptions{});
         auto options = view_.waveform().options();
-        options.reduction = agSaved_.reduction;
+        options.reduction = plot::Reduction::Peak;
         view_.waveform().configure(options);
         queuePlotSave(now);
     }
+    state_.ag = false; // The AG status badge goes with the preset.
+    if (uiReady_) view_.measurement(state_);
+    dataRefresh_ = true;
+    view_.notify(scope && decoder ? Tooltip::Done : Tooltip::Critical, scope && decoder ? "Scope settings restored to defaults" : "Scope defaults could not all be applied", now);
 }
 void ApplicationController::openAgMenu(unsigned row) {
     if (!uiReady_) return;
@@ -61,15 +82,13 @@ void ApplicationController::agKeys(uint32_t keys, uint32_t now) {
     using Menu = ui::AgMenu;
     Menu menu;
     const auto outcome = navigator_.keys(keys, menu);
-    if (outcome == Outcome::Back) { closePanel(); return; }
+    if (outcome == Outcome::Back) { openAgChoice(ui::AgChoiceMenu::AgTools); return; }
     if (outcome != Outcome::Activate && outcome != Outcome::Open) { view_.properties(menu, navigator_); return; }
     const unsigned row = navigator_.row();
     if (row == Menu::SensorTest) { openPanel(Panel::AgSensor, ui::AgSensorMenu(agSupply_, agType_)); return; }
-    if (row == Menu::Simulation) { openAgSimulation(); return; }
     if (row == Menu::Can250k || row == Menu::Can500k) { openAgHookup(row == Menu::Can250k ? AgTest::Can250k : AgTest::Can500k); return; }
     closePanel();
-    if (row == Menu::ScopeMenu) scopeKeys(Keypad::Menu, now, false, 0);
-    // With the guide lines on, F4 steps the cursors and MENU is AG's: Analyze is reached from here.
+    // With the guide lines on, F4 steps the cursors: Analyze is reached from here too.
     if (row == Menu::AnalyzeMenu) openAnalyze(0);
 }
 // The instructions page of a test (its written steps, in place of a menu).
@@ -181,6 +200,8 @@ bool ApplicationController::applyAgSetup(const ag::PresetSetup &preset, uint32_t
         queuePlotSave(now);
         view_.measurement(state_); // The footer shows the readouts chosen.
     }
+    state_.ag = true; // The Scope's AG status badge, until Restore default settings.
+    if (uiReady_) view_.measurement(state_);
     dataRefresh_ = true;
     view_.notify(Tooltip::Done, setup.hint, now);
     return true;
@@ -207,7 +228,7 @@ void ApplicationController::agSimulationKeys(uint32_t keys, uint32_t) {
     using Outcome = ui::PropertyNavigator::Outcome;
     ui::AgSimulationMenu menu(agAmp(), companion::link().agIoState());
     const auto outcome = navigator_.keys(keys, menu);
-    if (outcome == Outcome::Back) { openAgMenu(ui::AgMenu::Simulation); return; }
+    if (outcome == Outcome::Back) { openAgChoice(ui::AgChoiceMenu::AgTools); return; }
     const unsigned row = navigator_.row();
     if (outcome == Outcome::Open && row == ui::AgSimulationMenu::SensorSimulation) { openPanel(Panel::AgSensorSim, ui::AgSensorSimMenu()); return; }
     if (outcome == Outcome::Open && row == ui::AgSimulationMenu::Pulses) { openPanel(Panel::AgPulse, ui::AgPulseMenu(agPulse_, agPulseRunning())); return; }
@@ -319,14 +340,14 @@ bool ApplicationController::startAgWave(AgWave wave, uint32_t now) {
         }
     };
     if (data_.zeroBusy() || bodeOwns()) { view_.notify(Tooltip::Unavailable, tr(TextId::MsgGeneratorInUse), now); return false; }
-    if (selectStop(MeasurementMode::Generator, false, now) != ModeChange::Selected) {
+    if (selectMode(MeasurementMode::Generator, now) != ModeChange::Selected) {
         view_.notify(Tooltip::Critical, tr(TextId::MsgCannotSwitchMeasurementHardware), now);
         return false;
     }
     auto &output = data_.generator();
     requestGeneratorOutput(false, now);
     setAgAmp(amp, now); // The board's path first, while GEN is off.
-    const void *owner = &agSaved_;
+    const void *owner = &agIo_;
     if (output.beginArbitrary(owner) != Stage::Ready) {
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgAwgMemoryInUseOverUsb), now);
         return false;

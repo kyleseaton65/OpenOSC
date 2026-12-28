@@ -87,7 +87,6 @@ ApplicationController::ModeChange ApplicationController::selectMode(MeasurementM
     if (!data_.select(next)) return ModeChange::Refused; // The menu and its edit stay as they are.
     dropEdit(now);
     state_.mode = next;
-    if (next != MeasurementMode::Oscilloscope) { state_.ag = false; agSaved_.valid = false; } // AG runs on the scope (SYST:MODE too).
     if (next != MeasurementMode::Multimeter) releaseKeptTrend();
     Board::configurePe10(state_.mode == MeasurementMode::Generator);
     ++counterEpoch_; // The counter overlay averages a Scope visit only.
@@ -321,6 +320,7 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
     case Panel::Analyze: analyzeKeys(keys, now); break;
     case Panel::Decoder: decoderPanelKeys(keys, now); break;
     case Panel::Bode: bodeKeys(KeyEvents{}, keys, now); break; // onKeys hands it on first (MODE included).
+    case Panel::AgChoice: agChoiceKeys(keys, now); break;
     case Panel::Ag: agKeys(keys, now); break;
     case Panel::AgSensor: agSensorKeys(keys, now); break;
     case Panel::AgHookup: agHookupKeys(keys, now); break;
@@ -360,8 +360,9 @@ bool ApplicationController::applyGenerator(const generator::Settings &settings, 
 void ApplicationController::dataKeys(uint32_t keys, uint32_t now, bool fine, uint32_t repeated) {
     if (!keys) return;
     beginScopeMenu(); // No panel open (also after MODE, which drops it without closePanel).
-    // AG mode: MENU opens the AG menu (its last row opens the scope's own channel menu).
-    if (state_.ag && state_.mode == MeasurementMode::Oscilloscope && (keys & Keypad::Menu)) { openAgMenu(); return; }
+    // MENU on the Scope or the Generator: first AG tools, its own menu or Restore (agChoiceKeys).
+    // A decoder line's detail keeps MENU as its Back.
+    if ((keys & Keypad::Menu) && (state_.mode == MeasurementMode::Generator || (state_.mode == MeasurementMode::Oscilloscope && !(decoderScreen() && decoderDetail_)))) { openAgChoice(); return; }
     switch (state_.mode) {
     case MeasurementMode::Oscilloscope: if (decoderScreen()) decoderKeys(keys, now); else scopeKeys(keys, now, fine, repeated); break;
     case MeasurementMode::Multimeter: meterKeys(keys, now); break;

@@ -609,11 +609,15 @@ private:
     bool restoreAuto();
     void serviceInstruments(uint32_t now);
     void queuePlotSave(uint32_t now);
-    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, Ag, AgSensor, AgHookup, AgSimulation, AgSensorSim, AgPulse, AgGps };
+    enum class Panel { None, Display, Trigger, Frequency, Meter, MeterAppearance, MeterHold, MeterVoltageWarning, MeterCurrentLoop, MeterLog, Sessions, MeterLayout, ScopeLayout, ScopeColors, Analyze, Decoder, Channel, Acquisition, Measurements, Generator, GeneratorLayout, AwgFiles, Confirmation, Images, Captures, Zero, InterleaveMatch, GainMatch, Bode, Companion, AgChoice, Ag, AgSensor, AgHookup, AgSimulation, AgSensorSim, AgPulse, AgGps };
     Panel panel_ = Panel::None;
-    // AG mode (ag_keys.cpp): a stop of the MODE cycle on the scope hardware with ag presets. The scope and
-    // decoder in force when AG was entered come back when it is left (agSaved_).
-    ModeChange selectStop(MeasurementMode mode, bool ag, uint32_t now);
+    // AG tools (ag_keys.cpp): MENU on the Scope or the Generator first offers AG tools, the instrument's own
+    // menu, or its settings back to the defaults (agChoiceRow_: the row last taken, per instrument).
+    void openAgChoice(unsigned row = ~0u);
+    void agChoiceKeys(uint32_t keys, uint32_t now);
+    void ownMenu(uint32_t now);
+    void restoreDefaults(uint32_t now);
+    uint8_t agChoiceRow_[2] = {0, 0};
     void openAgMenu(unsigned row = 0);
     void agKeys(uint32_t keys, uint32_t now);
     void agSensorKeys(uint32_t keys, uint32_t now);
@@ -639,11 +643,6 @@ private:
     ui::AgPulseSetup agPulse_;
     uint8_t agGpsSpeed_ = 4, agGpsHeading_ = 0;
     bool applyAgSetup(const ag::PresetSetup &setup, uint32_t now);
-    void leaveAg(uint32_t now);
-    struct AgSaved {
-        ScopeRequest scope; decoding::Settings decoder; scope::ReadoutSelection measurements; plot::CursorOptions cursors; plot::Reduction reduction = plot::Reduction::Peak;
-        bool valid = false;
-    } agSaved_;
     ag::Supply agSupply_ = ag::Supply::V5;
     unsigned agScroll_ = 0; // The instructions page: lines scrolled down.
     ag::SensorType agType_ = ag::SensorType::Sweep;

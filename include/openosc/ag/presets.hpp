@@ -11,24 +11,6 @@
 #include "openosc/decode/settings.hpp"
 
 namespace openosc::ag {
-// The four places MODE taps through: Scope -> DMM -> GEN -> AG -> Scope. AG runs on the scope hardware
-// (later also the generator); it is not a MeasurementMode of its own, so the themes, settings files,
-// SCPI and USB profiles keep their three modes.
-struct ModeStop {
-    MeasurementMode mode = MeasurementMode::Oscilloscope;
-    bool ag = false;
-};
-constexpr ModeStop tap(MeasurementMode mode, bool ag) {
-    if (ag) return {MeasurementMode::Oscilloscope, false};
-    switch (mode) {
-    case MeasurementMode::Oscilloscope: return {MeasurementMode::Multimeter, false};
-    case MeasurementMode::Multimeter: return {MeasurementMode::Generator, false};
-    default: return {MeasurementMode::Oscilloscope, true}; // From GEN: AG.
-    }
-}
-// MODE held: straight to the multimeter from anywhere.
-constexpr ModeStop hold(MeasurementMode, bool) { return {MeasurementMode::Multimeter, false}; }
-
 // Sensor test: the supply sets the scale, the type the time and the readouts.
 enum class Supply : uint8_t { V5, V12, V24, Count };
 enum class SensorType : uint8_t { Sweep, Temperature, Pressure, Count };
